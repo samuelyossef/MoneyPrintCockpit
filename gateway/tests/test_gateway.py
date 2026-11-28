@@ -43,7 +43,7 @@ class GatewayContractTests(unittest.TestCase):
 
         async def request_version():
             transport = httpx.ASGITransport(app=self.main.app)
-            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
                 return await client.get("/api/version")
 
         response = asyncio.run(request_version())
@@ -83,23 +83,31 @@ class GatewayContractTests(unittest.TestCase):
         self.assertNotIn("unknown", payload)
         self.assertTrue(warnings)
 
-    def test_writes_require_local_csrf_header(self):
+    def _call(self, method, path, base_url="http://localhost:3000", headers=None):
         import httpx
 
-        async def post(headers):
+        async def run():
             transport = httpx.ASGITransport(app=self.main.app)
-            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-                return await client.post("/api/notifications/read-all", headers=headers)
+            async with httpx.AsyncClient(transport=transport, base_url=base_url) as client:
+                return await client.request(method, path, headers=headers or {})
 
-        self.assertEqual(asyncio.run(post({})).status_code, 403)
-        session = asyncio.run(self._get_session())
-        self.assertNotEqual(asyncio.run(post({"X-CSRF-Token": session["csrf_token"]})).status_code, 403)
+        return asyncio.run(run())
 
-    async def _get_session(self):
-        import httpx
-        transport = httpx.ASGITransport(app=self.main.app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            return (await client.get("/api/auth/session")).json()
+    def test_writes_require_local_csrf_header(self):
+        self.assertEqual(self._call("POST", "/api/notifications/read-all").status_code, 403)
+        token = self._call("GET", "/api/auth/session").json()["csrf_token"]
+        response = self._call("POST", "/api/notifications/read-all", headers={"X-CSRF-Token": token})
+        self.assertNotEqual(response.status_code, 403)
+
+    def test_rejects_dns_rebinding_hosts_and_foreign_origins(self):
+        self.assertEqual(self._call("GET", "/api/auth/session", base_url="http://attacker.example:3000").status_code, 403)
+        for base in ("http://127.0.0.1:3000", "http://[::1]:3000", "http://localhost"):
+            self.assertEqual(self._call("GET", "/api/auth/session", base_url=base).status_code, 200, base)
+        token = self._call("GET", "/api/auth/session").json()["csrf_token"]
+        foreign = self._call("POST", "/api/notifications/read-all", headers={"X-CSRF-Token": token, "Origin": "http://attacker.example"})
+        self.assertEqual(foreign.status_code, 403)
+        local = self._call("POST", "/api/notifications/read-all", headers={"X-CSRF-Token": token, "Origin": "http://localhost:3000"})
+        self.assertNotEqual(local.status_code, 403)
 
     def test_youtube_callback_rejects_session_that_did_not_start_oauth(self):
         self.main.oauth_flows["state-test"] = (object(), {}, "session-inicial")

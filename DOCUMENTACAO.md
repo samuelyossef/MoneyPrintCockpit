@@ -60,7 +60,7 @@ PostgreSQL e Temporal só escutam em `127.0.0.1`. As senhas do PostgreSQL e do a
 
 ## Acesso
 
-Não há login, senha nem administrador. A proteção é a porta, que só escuta em `127.0.0.1`. Escritas na API (`POST`, `PUT`, `PATCH`, `DELETE`) exigem o cabeçalho `X-CSRF-Token` devolvido por `GET /api/auth/session`; isso impede que outros sites disparem ações pelo navegador.
+Não há login, senha nem administrador. A proteção é a porta, que só escuta em `127.0.0.1`. Escritas na API (`POST`, `PUT`, `PATCH`, `DELETE`) exigem o cabeçalho `X-CSRF-Token` devolvido por `GET /api/auth/session`; isso impede que outros sites disparem ações pelo navegador. O gateway também recusa requisições cujo `Host` (e, nas escritas, `Origin`) não seja `localhost`, `127.0.0.1` ou `::1`, o que bloqueia ataques de DNS rebinding. Para acessar por outro nome, liste-o em `COCKPIT_ALLOWED_HOSTS` (separado por vírgulas).
 
 ## Estrutura do código
 
