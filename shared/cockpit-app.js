@@ -70,7 +70,6 @@
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19"/>',
     moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/>',
-    logout: '<path d="M10 17l5-5-5-5"/><path d="M15 12H3"/><path d="M21 19V5a2 2 0 0 0-2-2h-6"/>',
   };
   const ic = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ""}</svg>`;
 
@@ -91,9 +90,6 @@
   /* ── sidebar ────────────────────────────────── */
   function renderSidebar() {
     const groups = NAV[S.persona];
-    const admin = D.__admin || {};
-    const initials = String(admin.name || "Admin").split(/\s+/).map(part => part[0]).join("").slice(0, 2).toUpperCase();
-    const who = [admin.name || "Administrador local", admin.email || "Sessão local", initials || "AD"];
     document.getElementById("sidebar-root").innerHTML = `
       <div class="sb-brand"><span class="brand-label"></span>
         <button class="icon-btn sb-collapse" id="sbCollapse" aria-label="Recolher menu">
@@ -108,9 +104,8 @@
             </button>`).join("")}</div>`).join("")}
         </div>
       </div>
-      <div class="sb-foot"><span class="avatar">${safe(who[2])}</span>
-        <div class="sb-label"><div class="who">${safe(who[0])}</div><div class="plan">${safe(who[1])}</div><div class="app-version">MoneyPrinter ${safe(D.__appVersion || "")}</div></div>
-        ${admin.login_disabled ? "" : `<button class="sb-logout" id="logoutBtn" type="button" title="Sair da sessão" aria-label="Sair da sessão">${ic("logout")}<span class="sb-label">Sair</span></button>`}</div>`;
+      <div class="sb-foot"><span class="avatar">LC</span>
+        <div class="sb-label"><div class="who">Local</div><div class="plan">Uso local</div><div class="app-version">MoneyPrinter ${safe(D.__appVersion || "")}</div></div></div>`;
   }
 
   /* ── topbar ─────────────────────────────────── */
@@ -244,11 +239,6 @@
       S.theme = S.theme === "dark" ? "light" : "dark";
       document.documentElement.setAttribute("data-theme", S.theme);
       save(); renderTopbar(); bindTopbar(); return;
-    }
-    if (t.closest("#logoutBtn")) {
-      e.preventDefault();
-      window.MoneyPrinterRuntime.logout().catch(() => showToast("Não foi possível encerrar a sessão."));
-      return;
     }
     if (t.closest("#sbCollapse")) { document.body.classList.toggle("sidebar-collapsed"); return; }
     if (t.closest("#menuToggle")) { document.body.classList.toggle("sidebar-open"); return; }
@@ -828,10 +818,7 @@
     try {
       await window.MoneyPrinterRuntime.establishSession();
       D.__status = await window.MoneyPrinterRuntime.request("/status");
-    } catch (_) {
-      if (!D.__admin || !D.__admin.login_disabled) window.location.replace("/Login.html");
-      return;
-    }
+    } catch (_) { /* Gateway offline: render the cockpit with local data. */ }
     renderSidebar(); renderTopbar(); bindTopbar(); renderView();
     fetch("/api/version", { credentials: "same-origin" }).then(async response => {
       if (!response.ok) return;

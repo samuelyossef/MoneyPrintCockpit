@@ -15,7 +15,6 @@ class GatewayContractTests(unittest.TestCase):
         self.main = main
         self.main.DATA_DIR = Path(self.temporary.name)
         self.main.DATABASE = self.main.DATA_DIR / "cockpit.sqlite3"
-        self.main.ADMIN_FILE = self.main.DATA_DIR / "secrets" / "admin.json"
         self.main.RETRY_BASE_SECONDS = 0
         self.main.initialize_database()
 
@@ -84,27 +83,23 @@ class GatewayContractTests(unittest.TestCase):
         self.assertNotIn("unknown", payload)
         self.assertTrue(warnings)
 
-    def test_auth_helpers_store_only_pbkdf2_digest(self):
-        digest = self.main.password_hash("senha segura de teste")
-        self.assertTrue(self.main.verify_password("senha segura de teste", {"name": "Admin", "email": "a@b.test", **digest}))
-        self.assertFalse(self.main.verify_password("outra senha", {"name": "Admin", "email": "a@b.test", **digest}))
+    def test_writes_require_local_csrf_header(self):
+        import httpx
 
-    def test_password_rotation_invalidates_existing_session(self):
-        initial = {"name": "Admin", "email": "a@b.test", **self.main.password_hash("senha antiga")}
-        self.main.ADMIN_FILE.parent.mkdir(parents=True, exist_ok=True)
-        self.main.ADMIN_FILE.write_text(json.dumps(initial), encoding="utf-8")
-        token = "session-de-teste"
-        with self.main.database() as db:
-            db.execute(
-                "INSERT INTO sessions(token_hash, csrf_token, admin_version, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (self.main.session_token_hash(token), "csrf", self.main.admin_session_version(initial), self.main.now(), "2099-01-01T00:00:00+00:00", self.main.now()),
-            )
-        request = type("Request", (), {"cookies": {"cockpit_session": token}})()
-        self.assertIsNotNone(self.main.session_from_request(request))
+        async def post(headers):
+            transport = httpx.ASGITransport(app=self.main.app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                return await client.post("/api/notifications/read-all", headers=headers)
 
-        rotated = {"name": "Admin", "email": "a@b.test", **self.main.password_hash("senha nova")}
-        self.main.ADMIN_FILE.write_text(json.dumps(rotated), encoding="utf-8")
-        self.assertIsNone(self.main.session_from_request(request))
+        self.assertEqual(asyncio.run(post({})).status_code, 403)
+        session = asyncio.run(self._get_session())
+        self.assertNotEqual(asyncio.run(post({"X-CSRF-Token": session["csrf_token"]})).status_code, 403)
+
+    async def _get_session(self):
+        import httpx
+        transport = httpx.ASGITransport(app=self.main.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            return (await client.get("/api/auth/session")).json()
 
     def test_youtube_callback_rejects_session_that_did_not_start_oauth(self):
         self.main.oauth_flows["state-test"] = (object(), {}, "session-inicial")

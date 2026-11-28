@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
-from gateway.auth_crypto import admin_session_version, password_hash as password_hash, session_token_hash, verify_password
+from gateway.auth_crypto import session_token_hash
 from gateway.auto_generation import router as auto_generation_router
 from gateway.growth.api import router as growth_router
 from gateway.growth.api import store as growth_store
@@ -46,12 +46,8 @@ except OSError:
 DATABASE = DATA_DIR / "cockpit.sqlite3"
 TURBO_BASE_URL = os.getenv("TURBO_BASE_URL", "http://127.0.0.1:8080").rstrip("/")
 KEY_FILE = os.getenv("MPT_API_KEY_FILE", "")
-ADMIN_FILE = Path(os.getenv("COCKPIT_ADMIN_FILE", str(DATA_DIR / "secrets" / "admin.json")))
-LOGIN_DISABLED = os.getenv("COCKPIT_DISABLE_LOGIN", "0") == "1"
-_OPEN_SESSION_CSRF = "login-disabled"
-SESSION_HOURS = 12
-LOGIN_ATTEMPTS = 5
-LOGIN_WINDOW_MINUTES = 15
+# Constant on purpose: requiring this custom header still blocks cross-site form posts.
+_LOCAL_CSRF = "login-disabled"
 SHORT_STALE_MINUTES = int(os.getenv("SHORT_STALE_MINUTES", "45"))
 LONG_STALE_MINUTES = int(os.getenv("LONG_STALE_MINUTES", "180"))
 QUEUE_STALE_MINUTES = int(os.getenv("QUEUE_STALE_MINUTES", "360"))
@@ -102,11 +98,6 @@ class JobCreate(BaseModel):
 
 class SettingsPatch(BaseModel):
     value: dict[str, Any]
-
-
-class LoginInput(BaseModel):
-    email: str = Field(min_length=3, max_length=320)
-    password: str = Field(min_length=1, max_length=1024)
 
 
 @asynccontextmanager
@@ -436,17 +427,10 @@ async def no_cache_for_static_app(request: Request, call_next):
     started = time.perf_counter()
     try:
         path = request.url.path
-        exempt = {"/api/health", "/api/health/live", "/api/health/ready", "/api/version", "/api/auth/login", "/favicon.ico"}
-        protected = path.startswith("/api/") or path == "/docs" or path == "/openapi.json"
-        session = None
-        if protected and path not in exempt:
-            session = session_from_request(request)
-            if not session:
-                return JSONResponse({"detail": "Autenticação necessária."}, status_code=401)
-            if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
-                supplied = request.headers.get("X-CSRF-Token", "")
-                if not secrets.compare_digest(supplied, session["csrf_token"]):
-                    return JSONResponse({"detail": "Token CSRF inválido."}, status_code=403)
+        if path.startswith("/api/") and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            supplied = request.headers.get("X-CSRF-Token", "")
+            if not secrets.compare_digest(supplied, _LOCAL_CSRF):
+                return JSONResponse({"detail": "Token CSRF inválido."}, status_code=403)
         response = await call_next(request)
     except Exception as exc:
         duration_ms = round((time.perf_counter() - started) * 1000, 1)
@@ -487,13 +471,6 @@ def root() -> FileResponse:
     return FileResponse(STATIC_ROOT / "Cockpit.html")
 
 
-@app.get("/Login.html", include_in_schema=False)
-def login_page() -> Response:
-    if LOGIN_DISABLED:
-        return RedirectResponse("/", status_code=302)
-    return FileResponse(STATIC_ROOT / "Login.html")
-
-
 @app.get("/.image-slots.state.json")
 def image_slots_state() -> JSONResponse:
     """The <image-slot> scaffold fetches this sidecar on every page load. Outside the
@@ -524,7 +501,7 @@ app.include_router(agents.router)
 
 # Backwards-compatible facade: route handlers stay reachable as gateway.main.<name>.
 from gateway.routers.system import app_version, health, health_live, list_notifications, list_observability_events, read_all_notifications, read_notification, system_status
-from gateway.routers.auth import auth_session, login, logout
+from gateway.routers.auth import auth_session
 from gateway.routers.projects import create_project, delete_project, get_project, list_projects, patch_project
 from gateway.routers.settings import generation_defaults, list_nvidia_models, provider_readiness, put_generation_defaults, test_nvidia_model, update_providers, validate_provider_key
 from gateway.routers.jobs import approve_job, artifact_proxy, cancel_job, cancel_schedule, create_job, create_thumbnail, delete_job, derive_shorts, generate_metadata, get_job, get_thumbnail, job_events, list_jobs, publish_job, put_metadata, review_job, retry_job
@@ -550,10 +527,8 @@ from gateway.services.db import (  # noqa: F401
     _initialize_database_locked,
 )
 from gateway.services.auth import (  # noqa: F401
-    configured_admin,
     open_session,
     session_from_request,
-    login_is_limited,
 )
 from gateway.services.observability import (  # noqa: F401
     notify,
