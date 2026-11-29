@@ -69,7 +69,10 @@ async def detect_moonshot_region(client: httpx.AsyncClient, api_key: str) -> str
 
 
 def nvidia_model_or_422(model: str) -> str:
-    if model not in m.NVIDIA_MODEL_IDS:
+    # Once this process has read NVIDIA's live catalog, only its models are accepted. Worker
+    # processes never fetch it, so there a well-formed id saved by the API is trusted.
+    live = {item["id"] for item in m._nvidia_catalog_cache.get("value", {}).get("models", []) if item.get("available")}
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", model or "") or (live and model not in live):
         raise HTTPException(status_code=422, detail="Escolha um dos modelos NVIDIA disponíveis no Cockpit.")
     return model
 
@@ -91,24 +94,34 @@ async def nvidia_model_catalog() -> dict[str, Any]:
         return {**cached["value"], "selected_model": selected}
 
     checked_at = m.now()
-    available_ids: set[str] | None = None
-    catalog_status = "not_configured" if not key else "unavailable"
-    if key:
-        try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(10)) as client:
-                response = await client.get(f"{m.NVIDIA_BASE_URL}/models", headers={"Authorization": f"Bearer {key}"})
-            if response.status_code == 200:
-                data = response.json().get("data", [])
-                available_ids = {str(item.get("id")) for item in data if isinstance(item, dict) and item.get("id")}
-                catalog_status = "available"
-            elif response.status_code in {401, 403}:
-                catalog_status = "unauthorized"
-        except (httpx.HTTPError, ValueError, TypeError):
-            # Deliberately do not put transport/provider details into a browser response.
-            catalog_status = "unavailable"
+    available_ids: list[str] | None = None
+    catalog_status = "unavailable"
+    try:
+        # /v1/models answers without a key, so the full provider catalog shows even before setup.
+        async with httpx.AsyncClient(timeout=httpx.Timeout(10)) as client:
+            response = await client.get(f"{m.NVIDIA_BASE_URL}/models", headers={"Authorization": f"Bearer {key}"} if key else {})
+        if response.status_code == 200:
+            data = response.json().get("data", [])
+            available_ids = sorted({str(item.get("id")) for item in data if isinstance(item, dict) and item.get("id")})
+            catalog_status = "available"
+        elif response.status_code in {401, 403}:
+            catalog_status = "unauthorized"
+    except (httpx.HTTPError, ValueError, TypeError):
+        # Deliberately do not put transport/provider details into a browser response.
+        catalog_status = "unavailable"
 
-    models = [{**model, "capabilities": dict(model["capabilities"]), "available": (model["id"] in available_ids) if available_ids is not None else None}
-              for model in m.NVIDIA_MODELS]
+    curated = {model["id"]: model for model in m.NVIDIA_MODELS}
+    if available_ids is None:
+        models = [{**model, "capabilities": dict(model["capabilities"]), "available": None} for model in m.NVIDIA_MODELS]
+    else:
+        # Every model the provider lists; the ones the Cockpit has tuned come first, with their descriptions.
+        ordered = [model_id for model_id in curated if model_id in available_ids] + [model_id for model_id in available_ids if model_id not in curated]
+        models = [{**curated[model_id], "capabilities": dict(curated[model_id]["capabilities"]), "available": True} if model_id in curated
+                  else {"id": model_id, "label": model_id.split("/")[-1], "provider": model_id.split("/")[0], "description": "", "capabilities": {}, "available": True}
+                  for model_id in ordered]
+        if selected not in available_ids:
+            models.insert(0, {"id": selected, "label": selected.split("/")[-1], "provider": selected.split("/")[0],
+                              "description": "Retirado pela NVIDIA; escolha outro modelo.", "capabilities": {}, "available": False})
     value = {"models": models, "catalog_status": catalog_status, "checked_at": checked_at}
     m._nvidia_catalog_cache.clear()
     m._nvidia_catalog_cache.update({"fingerprint": fingerprint, "expires_at": time.monotonic() + m.NVIDIA_CATALOG_CACHE_SECONDS, "value": value})

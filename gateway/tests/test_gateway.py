@@ -431,14 +431,21 @@ class GatewayContractTests(unittest.TestCase):
         self.assertIn('openai_model_name = "moonshotai/kimi-k3.1-pro"', written)
         self.assertTrue(response["turbo_pending_restart"])
 
-    def test_update_nvidia_model_rejects_unapproved_identifier(self):
+    def test_update_nvidia_model_accepts_only_models_the_provider_lists(self):
         from fastapi import HTTPException
         config_dir = self.main.DATA_DIR / "moneyprinter"
         config_dir.mkdir(parents=True, exist_ok=True)
         (config_dir / "config.toml").write_text('nvidia_api_key = "nv-secret"\n', encoding="utf-8")
-        with self.assertRaises(HTTPException) as blocked:
-            asyncio.run(self.main.update_providers(self.main.ProviderCredentials(nvidia_text_model="other/model")))
-        self.assertEqual(blocked.exception.status_code, 422)
+        self.addCleanup(self.main._nvidia_catalog_cache.clear)
+        self.main._nvidia_catalog_cache.update({"value": {"models": [{"id": "new/live-model", "available": True}, {"id": "old/retired", "available": False}]}})
+        asyncio.run(self.main.update_providers(self.main.ProviderCredentials(nvidia_text_model="new/live-model")))
+        for model in ("other/model", "old/retired", "bad model!"):
+            with self.assertRaises(HTTPException) as blocked:
+                asyncio.run(self.main.update_providers(self.main.ProviderCredentials(nvidia_text_model=model)))
+            self.assertEqual(blocked.exception.status_code, 422, model)
+        # Without a fetched catalog (e.g. the generation worker process) a well-formed saved id is trusted.
+        self.main._nvidia_catalog_cache.clear()
+        self.assertEqual(self.main.nvidia_model_or_422("new/live-model"), "new/live-model")
 
     def test_preselecting_nvidia_model_does_not_request_turbo_restart_while_moonshot_is_active(self):
         config_dir = self.main.DATA_DIR / "moneyprinter"
@@ -450,21 +457,38 @@ class GatewayContractTests(unittest.TestCase):
         self.assertFalse(response["restart_required"])
         self.assertFalse(response["turbo_pending_restart"])
 
-    def test_nvidia_catalog_filters_to_supported_models_and_caches(self):
+    def test_nvidia_catalog_lists_every_provider_model_and_caches(self):
         from unittest.mock import AsyncMock, patch
         config_dir = self.main.DATA_DIR / "moneyprinter"
         config_dir.mkdir(parents=True, exist_ok=True)
         (config_dir / "config.toml").write_text('nvidia_api_key = "nv-secret"\nnvidia_text_model = "moonshotai/kimi-k3.1-pro"\n', encoding="utf-8")
         self.main._nvidia_catalog_cache.clear()
-        response = type("R", (), {"status_code": 200, "json": lambda self: {"data": [{"id": "moonshotai/kimi-k3.1-pro"}, {"id": "unrelated/model"}]}})()
+        self.addCleanup(self.main._nvidia_catalog_cache.clear)
+        response = type("R", (), {"status_code": 200, "json": lambda self: {"data": [{"id": "unrelated/model"}, {"id": "moonshotai/kimi-k3.1-pro"}]}})()
         with patch("httpx.AsyncClient.get", new=AsyncMock(return_value=response)) as get:
             first = asyncio.run(self.main.nvidia_model_catalog())
             second = asyncio.run(self.main.nvidia_model_catalog())
         self.assertEqual(get.await_count, 1)
-        self.assertEqual([model["id"] for model in first["models"]], [model["id"] for model in self.main.NVIDIA_MODELS])
-        self.assertTrue(first["models"][0]["available"])
-        self.assertFalse(first["models"][1]["available"])
+        # Curated models first (with their description), then everything else the provider lists.
+        self.assertEqual([model["id"] for model in first["models"]], ["moonshotai/kimi-k3.1-pro", "unrelated/model"])
+        self.assertTrue(all(model["available"] for model in first["models"]))
+        self.assertTrue(first["models"][0]["description"])
+        self.assertEqual(first["models"][1]["label"], "model")
         self.assertEqual(second["selected_model"], "moonshotai/kimi-k3.1-pro")
+
+    def test_nvidia_catalog_keeps_a_retired_selection_visible(self):
+        from unittest.mock import AsyncMock, patch
+        config_dir = self.main.DATA_DIR / "moneyprinter"
+        config_dir.mkdir(parents=True, exist_ok=True)
+        (config_dir / "config.toml").write_text('nvidia_text_model = "z-ai/glm-5.3"\n', encoding="utf-8")
+        self.main._nvidia_catalog_cache.clear()
+        self.addCleanup(self.main._nvidia_catalog_cache.clear)
+        response = type("R", (), {"status_code": 200, "json": lambda self: {"data": [{"id": "z-ai/glm-5.3-flash"}]}})()
+        with patch("httpx.AsyncClient.get", new=AsyncMock(return_value=response)) as get:
+            catalog = asyncio.run(self.main.nvidia_model_catalog())
+        self.assertEqual(get.await_args.kwargs["headers"], {})
+        self.assertEqual(catalog["catalog_status"], "available")
+        self.assertEqual([(model["id"], model["available"]) for model in catalog["models"]], [("z-ai/glm-5.3", False), ("z-ai/glm-5.3-flash", True)])
 
     def test_nvidia_profiles_and_test_request_are_model_specific(self):
         kimi = self.main.nvidia_chat_body("moonshotai/kimi-k3.1-pro", "oi", "json")
