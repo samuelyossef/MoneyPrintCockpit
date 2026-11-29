@@ -17,7 +17,7 @@ if (-not $version -or [version]$version -lt [version]'3.11') { Stop-WithMessage 
 $ffmpeg = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
 if (-not $ffmpeg) { Stop-WithMessage 'ffmpeg não está no PATH. Instale o FFmpeg e abra um novo terminal.' }
 foreach ($file in 'moneyprinter\config.toml', 'secrets\mpt_api_key.txt', 'secrets\admin.json') {
-  if (-not (Test-Path (Join-Path $runtime $file))) { Stop-WithMessage "runtime\$file não existe. Rode .\setup.ps1 primeiro." }
+  if (-not (Test-Path (Join-Path $runtime $file))) { Stop-WithMessage "runtime\$file não existe. Rode .\setup.ps1 -Native primeiro." }
 }
 if (-not $MptDir -or -not (Test-Path (Join-Path $MptDir 'main.py'))) {
   Stop-WithMessage 'Informe -MptDir com um clone do MoneyPrinterTurbo na tag v1.3.7 (git clone --branch v1.3.7 https://github.com/harry0703/MoneyPrinterTurbo.git).'

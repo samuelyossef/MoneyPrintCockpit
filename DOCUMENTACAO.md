@@ -46,9 +46,10 @@ Pré-requisitos:
 - Python 3.11 ou mais novo, com `pip install -r gateway/requirements.txt`.
 - FFmpeg no PATH.
 - Um clone do MoneyPrinterTurbo na tag `v1.3.7`, com as dependências dele instaladas. Se existir `.venv` dentro do clone, o iniciador usa esse Python.
-- `.\setup.ps1` já executado.
+- `.\setup.ps1 -Native` já executado. O `-Native` pula a parte do Docker e do Growth OS, e o Docker não precisa estar instalado.
 
 ```powershell
+.\setup.ps1 -Native
 git clone --branch v1.3.7 https://github.com/harry0703/MoneyPrinterTurbo.git C:\MoneyPrinterTurbo
 .\iniciar-nativo.ps1 -MptDir C:\MoneyPrinterTurbo
 ```

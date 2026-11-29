@@ -2,7 +2,8 @@
 param(
   [switch]$NonInteractive,
   [switch]$AdminOnly,
-  [switch]$RotateGrowthPassword
+  [switch]$RotateGrowthPassword,
+  [switch]$Native
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,6 +12,8 @@ $secretsPath = Join-Path $runtimePath 'secrets'
 $mptPath = Join-Path $runtimePath 'moneyprinter'
 New-Item -ItemType Directory -Force -Path $secretsPath, $mptPath | Out-Null
 
+# -Native (iniciar-nativo.ps1) não usa Docker nem o Growth OS: pula todo o bloco de credenciais do Compose.
+if (-not $Native) {
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw 'Docker Desktop não foi encontrado no PATH.' }
 
 # PS 5.1: stderr de comando nativo é convertido em ErrorRecord e, com
@@ -126,6 +129,7 @@ if ($rotate) {
     }
   }
 }
+}
 
 function Read-SecretValue([string]$label, [string]$environmentName) {
   if ($NonInteractive) { return [Environment]::GetEnvironmentVariable($environmentName) }
@@ -198,4 +202,4 @@ edge_tts_timeout = 30
 "@
 [IO.File]::WriteAllText((Join-Path $mptPath 'config.toml'), $toml, [Text.UTF8Encoding]::new($false))
 icacls $runtimePath /inheritance:r /grant:r "$env:USERNAME`:(OI)(CI)F" | Out-Null
-Write-Output 'Configuração local criada. Execute: docker compose up -d --wait'
+Write-Output ('Configuração local criada. Execute: ' + $(if ($Native) { '.\iniciar-nativo.ps1 -MptDir <pasta do MoneyPrinterTurbo>' } else { 'docker compose up -d --wait' }))
