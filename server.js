@@ -18,6 +18,10 @@ const path = require('path');
 let port = parseInt(process.env.PORT || '3100', 10);
 const ROOT_DIR = __dirname;
 
+// Porta do gateway (cockpit-api) para onde as chamadas /api/* são repassadas,
+// permitindo usar o front-end estático (porta 3100) contra a API real.
+const GATEWAY_PORT = parseInt(process.env.GATEWAY_PORT || '3000', 10);
+
 /**
  * Tabela de mapeamento de extensões de arquivos para seus respectivos tipos MIME.
  * Garante que HTML, CSS, JavaScript, imagens e vídeos sejam interpretados
@@ -52,6 +56,27 @@ const server = http.createServer((req, res) => {
   // Se a rota for a raiz '/', redireciona internamente para 'index.html'
   if (reqPath === '/' || reqPath === '') {
     reqPath = '/index.html';
+  }
+
+  // Repassa /api/* para o gateway real (cockpit-api), evitando 404 quando o
+  // front-end estático é servido sozinho (sem Docker).
+  if (reqPath.startsWith('/api/')) {
+    const proxyReq = http.request({
+      hostname: '127.0.0.1',
+      port: GATEWAY_PORT,
+      path: req.url,
+      method: req.method,
+      headers: req.headers
+    }, (proxyRes) => {
+      res.writeHead(proxyRes.statusCode, proxyRes.headers);
+      proxyRes.pipe(res);
+    });
+    proxyReq.on('error', () => {
+      res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: `Gateway indisponível em 127.0.0.1:${GATEWAY_PORT}. Rode "docker compose up -d --wait" ou ".\\iniciar-nativo.ps1".` }));
+    });
+    req.pipe(proxyReq);
+    return;
   }
 
   // Prevenção de Path Traversal (segurança contra '../')
@@ -105,7 +130,7 @@ const server = http.createServer((req, res) => {
  * @param {number} p Porta em que o servidor irá escutar
  */
 function startServer(p) {
-  server.listen(p, () => {
+  server.listen(p, '127.0.0.1', () => {
     console.log(`=======================================================`);
     console.log(`🚀 Moneyprint / Lattice Cockpit Frontend rodando em:`);
     console.log(`👉 http://localhost:${p}`);

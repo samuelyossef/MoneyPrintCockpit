@@ -51,6 +51,64 @@ class GatewayContractTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["version"], expected)
 
+    def test_static_files_only_expose_the_ui(self):
+        import httpx
+
+        async def fetch(paths):
+            transport = httpx.ASGITransport(app=self.main.app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                return {path: (await client.get(path)).status_code for path in paths}
+
+        status = asyncio.run(fetch([
+            "/", "/index.html", "/Cockpit.html", "/shared/moneyprinter-runtime.js",
+            "/runtime/moneyprinter/config.toml", "/.env", "/gateway/main.py", "/setup.ps1", "/compose.yaml",
+        ]))
+        for path in ("/", "/index.html", "/Cockpit.html", "/shared/moneyprinter-runtime.js"):
+            self.assertEqual(status[path], 200, path)
+        for path in ("/runtime/moneyprinter/config.toml", "/.env", "/gateway/main.py", "/setup.ps1", "/compose.yaml"):
+            self.assertEqual(status[path], 404, path)
+
+    def _chat(self, decision, mode=None, history=(), status="connected"):
+        with self.main.database() as db:
+            db.execute("INSERT OR IGNORE INTO channels(id, platform, name, status, language, created_at, updated_at) VALUES ('00000000-0000-4000-8000-0000000000c1', 'youtube', 'Dicas', ?, 'pt-BR', ?, ?)",
+                       (status, self.main.now(), self.main.now()))
+        messages = [{"role": role, "content": content} for role, content in history] + [{"role": "user", "content": "faz um Short sobre conta de luz"}]
+        payload = {"messages": messages, "channel_id": "00000000-0000-4000-8000-0000000000c1", **({"mode": mode} if mode else {})}
+
+        async def fake_llm(*_args, **_kwargs):
+            return json.dumps(decision)
+
+        with patch.object(self.main, "llm_chat", new=fake_llm):
+            return asyncio.run(self.main.assistant_chat(self.main.AssistantChatInput(**payload)))
+
+    def _batches(self):
+        with self.main.database() as db:
+            return db.execute("SELECT COUNT(*) FROM generation_batches").fetchone()[0]
+
+    def test_chat_auto_mode_creates_one_batch_per_request(self):
+        decision = {"action": "create_video", "args": {"channel": "Dicas", "format": "short", "subject": "Conta de luz"}}
+        first = self._chat(decision, mode="auto")
+        self.assertEqual(first["action"], "create_video")
+        self.assertEqual(self._chat(decision, mode="auto")["data"]["batch_id"], first["data"]["batch_id"])
+        self.assertEqual(self._batches(), 1)
+
+    def test_chat_plan_mode_requires_a_confirmed_plan(self):
+        decision = {"action": "create_video", "args": {"channel": "Dicas", "format": "short", "subject": "Conta de luz"}}
+        for mode in ("plan", None):
+            planned = self._chat(decision, mode=mode)
+            self.assertEqual(planned["action"], "video_plan")
+            self.assertEqual(self._batches(), 0)
+        confirmed = self._chat(decision, mode="plan", history=[("user", "um Short"), ("assistant", planned["message"])])
+        self.assertEqual(confirmed["action"], "create_video")
+        self.assertEqual(self._batches(), 1)
+
+    def test_chat_reports_disconnected_channel_without_error(self):
+        decision = {"action": "create_video", "args": {"channel": "Dicas", "format": "short", "subject": "Conta de luz"}}
+        result = self._chat(decision, mode="auto", status="disconnected")
+        self.assertEqual(result["action"], "clarify")
+        self.assertIn("não está conectado", result["message"])
+        self.assertEqual(self._batches(), 0)
+
     def test_format_presets_balance_speed_and_quality(self):
         short = self.main.FORMAT_PRESETS["short"]
         long = self.main.FORMAT_PRESETS["long"]

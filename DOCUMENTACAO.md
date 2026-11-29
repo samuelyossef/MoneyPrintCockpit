@@ -34,8 +34,33 @@ Abra [http://127.0.0.1:3000/Login.html](http://127.0.0.1:3000/Login.html).
 | --- | --- |
 | `npm start` | `docker compose up -d --wait` |
 | `npm run static` | `node server.js`, apenas o protótipo |
+| `.\iniciar-nativo.ps1 -MptDir <pasta>` | modo nativo, sem Docker (veja abaixo) |
 | `docker compose ps` | estado dos serviços |
 | `docker compose logs cockpit-operator --tail 100` | log do agendador |
+
+### Modo nativo (sem Docker)
+
+O modo nativo roda o gateway, o worker de geração, o operador e o MoneyPrinterTurbo como processos locais. O Growth OS (PostgreSQL, Temporal, RustFS, Redis) não sobe, e as telas dele mostram "indisponível".
+
+Pré-requisitos:
+- Python 3.11 ou mais novo, com `pip install -r gateway/requirements.txt`.
+- FFmpeg no PATH.
+- Um clone do MoneyPrinterTurbo na tag `v1.3.7`, com as dependências dele instaladas. Se existir `.venv` dentro do clone, o iniciador usa esse Python.
+- `.\setup.ps1` já executado.
+
+```powershell
+git clone --branch v1.3.7 https://github.com/harry0703/MoneyPrinterTurbo.git C:\MoneyPrinterTurbo
+.\iniciar-nativo.ps1 -MptDir C:\MoneyPrinterTurbo
+```
+
+O que o iniciador faz:
+- Grava `<MptDir>\config.toml` a partir de `runtime\moneyprinter\config.toml`, sem Redis e escutando só em `127.0.0.1`.
+- Abre `http://127.0.0.1:3000`.
+- Ao fechar (Ctrl+C), para os quatro processos.
+
+Os materiais curados ficam em `<MptDir>\storage\local_videos\curated`, porque o Turbo só aceita material local dentro dessa pasta.
+
+Não há reinício automático: se um processo cair, rode o iniciador de novo.
 
 Readiness: `GET /api/health/ready`. Liveness: `GET /api/health/live`. A versão sai em `GET /api/version` e no campo `version` da readiness.
 
@@ -141,7 +166,13 @@ docker compose exec -T redis redis-cli XLEN growth:events
 
 ## Assistente
 
-O chat responde em linguagem natural com o provedor de linguagem já configurado no cockpit. Ele consulta canais e trabalhos, calcula metas YPP, pontua oportunidades, inicia um plano durável ou gera um roteiro de Short. Pedido incompleto vira pergunta de esclarecimento. A conversa não publica nem aprova conteúdo.
+O chat responde em linguagem natural com o provedor de linguagem já configurado no cockpit. Ele consulta canais e trabalhos, calcula metas YPP, pontua oportunidades, inicia um plano durável, gera um roteiro de Short ou coloca um vídeo na fila. Pedido incompleto vira pergunta de esclarecimento. A conversa não publica nem aprova conteúdo.
+
+Para pedir um vídeo, diga o tema, o canal e se é Short ou vídeo longo. O seletor "Ao pedir um vídeo" escolhe o modo:
+- **Mostrar o plano antes** (padrão): o chat mostra canal, formato e tema e só cria o vídeo depois de uma confirmação ("pode fazer"). O servidor bloqueia a criação sem esse plano.
+- **Criar direto (automático):** o vídeo entra na fila na mesma resposta.
+
+Nos dois modos, o vídeo segue o pipeline e a revisão normais. Reenviar a mesma conversa não cria um lote duplicado.
 
 ## API principal
 

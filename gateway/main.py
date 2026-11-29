@@ -56,6 +56,11 @@ SHORT_STALE_MINUTES = int(os.getenv("SHORT_STALE_MINUTES", "45"))
 LONG_STALE_MINUTES = int(os.getenv("LONG_STALE_MINUTES", "180"))
 QUEUE_STALE_MINUTES = int(os.getenv("QUEUE_STALE_MINUTES", "360"))
 STATIC_ROOT = Path(__file__).resolve().parents[1]
+
+
+def curated_root() -> Path:
+    # Read per call so tests that swap DATA_DIR keep working; native mode points it inside the MPT storage.
+    return Path(os.getenv("CURATED_MATERIALS_DIR") or DATA_DIR / "curated_materials")
 JOB_STATES = {"draft", "queued", "running", "completed", "approved", "failed", "interrupted", "deleting", "deleted"}
 RETRY_BASE_SECONDS = 1.0
 ACTIVE_TRACE: ContextVar[dict[str, Any] | None] = ContextVar("active_trace", default=None)
@@ -252,6 +257,8 @@ class AssistantChatMessage(BaseModel):
 class AssistantChatInput(BaseModel):
     messages: list[AssistantChatMessage] = Field(min_length=1, max_length=16)
     channel_id: str | None = Field(default=None, max_length=36)
+    # "plan" by default so an older client never creates a video without confirming a plan.
+    mode: Literal["auto", "plan"] = "plan"
 
 
 WORDS_PER_MINUTE = 150  # calibration knob: Edge TTS narrates ~150 words/min at voice rate 1.0
@@ -483,6 +490,8 @@ async def no_cache_for_static_app(request: Request, call_next):
 
 
 @app.get("/")
+@app.get("/index.html", include_in_schema=False)
+@app.get("/Cockpit.html", include_in_schema=False)
 def root() -> FileResponse:
     return FileResponse(STATIC_ROOT / "Cockpit.html")
 
@@ -694,4 +703,5 @@ from gateway.services.agents import (  # noqa: F401
     agent_loop,
 )
 app.include_router(auto_generation_router)
-app.mount("/", StaticFiles(directory=STATIC_ROOT, html=True), name="static")
+# Only the UI assets are public: mounting the repo root would expose runtime/ secrets outside Docker.
+app.mount("/shared", StaticFiles(directory=STATIC_ROOT / "shared"), name="shared")

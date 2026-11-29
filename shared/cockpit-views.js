@@ -1545,17 +1545,20 @@ window.CKV = (function () {
     ).join("");
     const markup = "<div class=\"assistant-chat-shell\" id=\"assistantChatRoot\">" +
       "<div class=\"assistant-chat-intro\"><div><div class=\"card-title\">O que você quer fazer?</div>" +
-      "<div class=\"card-note\">Peça ajuda sobre o sistema, Growth OS, canais, vídeos e trabalhos.</div></div>" +
+      "<div class=\"card-note\">Descreva o vídeo que você quer, ou peça ajuda sobre canais, crescimento e trabalhos.</div></div>" +
       "<button class=\"btn sm\" type=\"button\" id=\"assistantNewChat\">Nova conversa</button></div>" +
       "<div class=\"assistant-chat-feed\" id=\"assistantChatFeed\" role=\"log\" aria-live=\"polite\"></div>" +
       "<div class=\"assistant-chat-compose\">" +
       "<div class=\"assistant-chat-suggestions\">" +
+      "<button class=\"btn sm\" type=\"button\" data-chat-suggestion>Faça um Short sobre como economizar energia</button>" +
       "<button class=\"btn sm\" type=\"button\" data-chat-suggestion>Calcule meu gap para o YPP</button>" +
       "<button class=\"btn sm\" type=\"button\" data-chat-suggestion>Avalie uma ideia de vídeo</button>" +
       "<button class=\"btn sm\" type=\"button\" data-chat-suggestion>Crie um roteiro de Short</button>" +
       "<button class=\"btn sm\" type=\"button\" data-chat-suggestion>Quais trabalhos estão em andamento?</button></div>" +
       "<label class=\"assistant-chat-channel\" for=\"assistantChatChannel\">Canal de contexto" +
       "<select id=\"assistantChatChannel\" class=\"set-select\"><option value=\"\">Escolha quando necessário</option>" + channelOptions + "</select></label>" +
+      "<label class=\"assistant-chat-channel\" for=\"assistantChatMode\">Ao pedir um vídeo" +
+      "<select id=\"assistantChatMode\" class=\"set-select\"><option value=\"plan\">Mostrar o plano antes</option><option value=\"auto\">Criar direto (automático)</option></select></label>" +
       "<form id=\"assistantChatForm\" class=\"assistant-chat-form\">" +
       "<textarea id=\"assistantChatInput\" rows=\"2\" maxlength=\"3000\" placeholder=\"Escreva sua mensagem…\" aria-label=\"Mensagem para o assistente\"></textarea>" +
       "<button class=\"btn primary\" id=\"assistantChatSend\" type=\"submit\">Enviar</button></form>" +

@@ -1697,20 +1697,25 @@
     const input = root.querySelector("#" + id + "Input");
     const sendButton = root.querySelector("#" + id + "Send");
     const channel = root.querySelector("#" + id + "Channel");
+    const mode = root.querySelector("#" + id + "Mode");
+    try { mode.value = localStorage.getItem("assistantChatMode") === "auto" ? "auto" : "plan"; } catch {}
+    mode.addEventListener("change", () => { try { localStorage.setItem("assistantChatMode", mode.value); } catch {} });
 
     const render = () => {
       if (!assistantMessages.length) {
-        feed.innerHTML = '<div class="assistant-chat-welcome"><div class="assistant-avatar">MP</div><div><strong>Assistente MoneyPrinter</strong><p>Posso responder perguntas, calcular metas e oportunidades, criar um plano de crescimento ou gerar um roteiro. O que você precisa?</p></div></div>';
+        feed.innerHTML = '<div class="assistant-chat-welcome"><div class="assistant-avatar">MP</div><div><strong>Assistente MoneyPrinter</strong><p>Descreva o vídeo que você quer (tema, canal e se é Short ou longo) e eu coloco na fila. Também respondo perguntas, calculo metas e escrevo roteiros.</p></div></div>';
       } else {
         feed.innerHTML = assistantMessages.map(item =>
           '<div class="assistant-chat-row ' + (item.role === "user" ? "is-user" : "is-assistant") + '">' +
-          '<div class="assistant-chat-bubble">' + esc(item.content) + '</div></div>'
+          '<div class="assistant-chat-bubble">' + esc(item.content) +
+          (item.goto ? '<div><button class="btn sm" type="button" data-goto="' + esc(item.goto) + '">Acompanhar em Produções</button></div>' : "") +
+          '</div></div>'
         ).join("");
       }
       feed.scrollTop = feed.scrollHeight;
     };
-    const addMessage = (role, content) => {
-      assistantMessages.push({ role, content });
+    const addMessage = (role, content, goto) => {
+      assistantMessages.push(goto ? { role, content, goto } : { role, content });
       assistantMessages = assistantMessages.slice(-32);
       render();
     };
@@ -1725,9 +1730,9 @@
       try {
         const result = await request("/assistant/chat", {
           method: "POST",
-          body: JSON.stringify({ messages: assistantMessages.slice(-16), channel_id: channel.value || null }),
+          body: JSON.stringify({ messages: assistantMessages.slice(-16).map(({ role, content }) => ({ role, content })), channel_id: channel.value || null, mode: mode.value }),
         });
-        addMessage("assistant", result.message || "Não recebi uma resposta.");
+        addMessage("assistant", result.message || "Não recebi uma resposta.", result.action === "create_video" ? "producoes" : "");
       } catch (error) {
         addMessage("assistant", "Não consegui concluir: " + error.message);
       } finally {

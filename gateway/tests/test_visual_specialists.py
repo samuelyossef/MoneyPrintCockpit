@@ -28,6 +28,14 @@ class VisualSpecialistsTests(unittest.TestCase):
         self.assertEqual(specialists._key("pexels_api_keys"), "test-token")
         self.assertEqual(specialists._key("pixabay_api_keys"), "")
 
+    def test_curated_paths_work_in_docker_and_native_mode(self):
+        item_id = "00000000-0000-0000-0000-000000000009"
+        self.assertEqual(specialists.turbo_material_url(item_id, "scene000option1.jpg"), f"curated/{item_id}/scene000option1.jpg")
+        self.assertEqual(specialists.material_root(item_id), main.DATA_DIR / "curated_materials" / item_id)
+        native = Path(self.temp.name) / "mpt" / "storage" / "local_videos" / "curated"
+        with patch.dict("os.environ", {"CURATED_MATERIALS_DIR": str(native)}):
+            self.assertEqual(specialists.material_root(item_id), native / item_id)
+
     def test_still_image_sampling_does_not_seek_past_only_frame(self):
         path = Path(self.temp.name) / "still.jpg"
         import shutil

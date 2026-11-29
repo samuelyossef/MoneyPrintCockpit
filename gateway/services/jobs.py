@@ -226,7 +226,7 @@ def review_copy_for_artifact(job_id: str, artifact: sqlite3.Row) -> Path | None:
     index = next((position for position, row in enumerate(ordered) if row["id"] == artifact["id"]), None)
     if index is None:
         return None
-    root = (m.DATA_DIR / "curated_materials").resolve()
+    root = m.curated_root().resolve()
     path = (root / str(job["generation_item_id"]) / f"final-review-{index}.mp4").resolve()
     if root not in path.parents or not path.is_file():
         return None

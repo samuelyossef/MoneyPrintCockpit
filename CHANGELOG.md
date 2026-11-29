@@ -4,6 +4,11 @@ Mudanças relevantes do MoneyPrinter Cockpit são registradas aqui por versão. 
 
 ## [Unreleased]
 
+- Segurança: o gateway deixa de servir a pasta inteira do projeto como arquivos estáticos. Agora só `/`, `/index.html`, `/Cockpit.html`, `/Login.html` e `/shared/` são servidos. Fora do Docker, isso impede ler `runtime/` (chaves e admin), `.env` e o código-fonte. O `server.js` passa a escutar só em `127.0.0.1`.
+- Modo nativo sem Docker: `iniciar-nativo.ps1` sobe gateway, worker, operador e MoneyPrinterTurbo (tag `v1.3.7`) como processos locais, sem Redis e sem o Growth OS. Novas variáveis: `CURATED_MATERIALS_DIR` (pasta dos materiais curados) e `MPT_ROOT` (raiz do Turbo para o acelerador).
+- O caminho dos materiais curados enviado ao Turbo passa a ser relativo (`curated/<item>/<arquivo>`) e funciona no Docker e no nativo.
+- O assistente pode colocar um vídeo na fila (ações `video_plan` e `create_video`). O novo campo `mode` em `POST /api/assistant/chat` aceita `plan` (padrão: mostra o plano e exige confirmação) ou `auto`. O chat continua sem publicar.
+
 - Divide os serviços de domínio do gateway em `gateway/services/` (`util`, `db`, `auth`, `observability`, `projects`, `turbo`, `jobs`, `settings`, `scripts`, `assistant`, `channels`, `agents`); `gateway/main.py` mantém configuração, modelos, montagem da aplicação e um facade que re-exporta os serviços, preservando `gateway.main` como namespace compartilhado (testes e workers não mudam).
 - `setup.ps1` aplica a senha local do PostgreSQL em serviço com `ALTER USER` quando o volume do Growth OS já existe — não é mais preciso `docker compose down -v` nem perder dados — e ganha o switch `-RotateGrowthPassword` para troca manual a qualquer momento.
 - Divide as rotas HTTP do gateway em `gateway/routers/` (`system`, `auth`, `projects`, `settings`, `jobs`, `assistant`, `scripts`, `channels`, `agents`); `gateway/main.py` mantém os serviços compartilhados e a montagem da aplicação.

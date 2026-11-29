@@ -28,13 +28,14 @@ def main_module():
 def material_root(item_id: str) -> Path:
     if not re.fullmatch(r"[0-9a-f-]{36}", item_id):
         raise HTTPException(status_code=422, detail="Identificador de geração inválido.")
-    return main_module().DATA_DIR / "curated_materials" / item_id
+    return main_module().curated_root() / item_id
 
 
 def turbo_material_url(item_id: str, filename: str) -> str:
     if not re.fullmatch(r"[a-z0-9_-]+\.(mp4|jpg|jpeg|png|webp)", filename):
         raise HTTPException(status_code=422, detail="Nome de material inválido.")
-    return f"/MoneyPrinterTurbo/storage/local_videos/curated/{item_id}/{filename}"
+    # MPT resolves relative paths against its storage/local_videos, so this works in Docker and natively.
+    return f"curated/{item_id}/{filename}"
 
 
 def _key(name: str) -> str:

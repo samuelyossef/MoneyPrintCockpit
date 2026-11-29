@@ -1,11 +1,13 @@
 """Natural-language assistant chat route."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from typing import Any, AsyncIterator, Literal
 from uuid import UUID, uuid4
 from fastapi import APIRouter, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ValidationError
 from gateway.growth.api import store as growth_store
 from gateway.growth.api import OpportunityScoreRequest, PlanningWorkflowRequest, YPPGoalRequest
@@ -15,6 +17,40 @@ from gateway.growth.store import GrowthStoreUnavailable
 from gateway import main as m
 
 router = APIRouter()
+PLAN_PREFIX = "Plano do vídeo:"
+FORMAT_LABELS = {"short": "Short (vertical)", "long": "vídeo longo (horizontal)"}
+
+
+async def _video_action(action: str, input: Any, channel: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
+    format = str(args.get("format") or "").strip().lower()
+    subject = str(args.get("subject") or "").strip()[:500]
+    if format not in FORMAT_LABELS:
+        return {"action": "clarify", "message": "Quer um Short (vertical) ou um vídeo longo (horizontal)?"}
+    if not subject:
+        return {"action": "clarify", "message": "Qual é o tema do vídeo?"}
+    last_assistant = next((item.content for item in reversed(input.messages) if item.role == "assistant"), "")
+    # Server-side guard: in plan mode the LLM cannot skip the plan step.
+    if action == "video_plan" or (input.mode == "plan" and not last_assistant.startswith(PLAN_PREFIX)):
+        return {"action": "video_plan", "data": {"channel_id": channel["id"], "format": format, "subject": subject}, "message": (
+            f"{PLAN_PREFIX}\n- Canal: {channel.get('name')}\n- Formato: {FORMAT_LABELS[format]}\n- Tema: {subject}\n\n"
+            "Posso colocar na fila? Responda “pode fazer” ou diga o que mudar."
+        )}
+    if channel.get("status") != "connected":
+        return {"action": "clarify", "message": "O canal não está conectado. Reconecte em Canais."}
+    from gateway.auto_generation import AutoGenerationInput, create_auto_batch
+    history = json.dumps([[item.role, item.content] for item in input.messages], ensure_ascii=False)
+    request_id = hashlib.sha256(history.encode("utf-8")).hexdigest()[:32]
+    try:
+        project = m.get_or_create_project(m.PROJECT_NAMES[format], str(channel.get("language") or "pt-BR"))
+        batch = await run_in_threadpool(create_auto_batch, project["id"], AutoGenerationInput(
+            format=format, channel_ids=[channel["id"]], subject=subject, client_request_id=request_id,
+        ))
+    except HTTPException as exc:
+        return {"action": "clarify", "message": str(exc.detail)}
+    return {"action": "create_video", "data": {"batch_id": batch["batch_id"]}, "message": (
+        f"Vídeo na fila: {FORMAT_LABELS[format]} sobre “{subject}” para {channel.get('name')}. "
+        "Ele passa pela revisão normal; nada é publicado pelo chat."
+    )}
 
 
 @router.post("/api/assistant/chat")
@@ -47,8 +83,14 @@ async def assistant_chat(input: m.AssistantChatInput) -> dict[str, Any]:
         "(as 12 notas); nunca defina publicação automática. Para script_proposal, forneça subject. "
         "Para short_script, forneça subject e proposal com o texto confirmado pelo usuário. "
         "Para workflow_status, forneça workflow_id. Para ações que dependem de canal, use o canal selecionado "
-        "ou um nome que corresponda exatamente à lista. Responda somente com um objeto JSON neste formato: "
-        '{"action":"reply|clarify|growth_goal|growth_score|growth_plan|script_proposal|short_script|channels|jobs|workflow_status|system_status","message":"texto curto","args":{}}'
+        "ou um nome que corresponda exatamente à lista. "
+        "Para fazer um vídeo use video_plan (mostrar o plano sem criar nada) ou create_video (colocar o vídeo na fila), "
+        "ambos com args.channel, args.format (short ou long) e args.subject; se faltar canal, formato ou tema, use clarify. "
+        "No modo auto, use create_video assim que tiver canal, formato e tema. No modo plan, use video_plan primeiro "
+        "e create_video somente quando o usuário confirmar o último plano. "
+        "Responda somente com um objeto JSON neste formato: "
+        '{"action":"reply|clarify|growth_goal|growth_score|growth_plan|script_proposal|short_script|video_plan|create_video|channels|jobs|workflow_status|system_status","message":"texto curto","args":{}}'
+        + "\nModo: " + input.mode
         + "\nCanal selecionado: " + json.dumps(input.channel_id, ensure_ascii=False)
         + "\nCanais disponíveis: " + json.dumps(channel_context, ensure_ascii=False)
         + "\nHistórico: " + json.dumps(transcript, ensure_ascii=False)
@@ -104,6 +146,8 @@ async def assistant_chat(input: m.AssistantChatInput) -> dict[str, Any]:
     except (KeyError, ValueError) as exc:
         raise HTTPException(status_code=409, detail="O canal selecionado tem um identificador inválido.") from exc
 
+    if action in {"video_plan", "create_video"}:
+        return await _video_action(action, input, channel, args)
     if action == "growth_goal":
         try:
             goal_input = YPPGoalRequest(channel_id=channel_id, metrics=args.get("metrics") or {})
