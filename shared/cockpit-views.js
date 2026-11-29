@@ -1581,7 +1581,8 @@ window.CKV = (function () {
       "<div class=\"assistant-chat-feed\" id=\"assistantChatFeed\" role=\"log\" aria-live=\"polite\"></div>" +
       "<div class=\"assistant-chat-compose\">" +
       "<div class=\"assistant-chat-suggestions\">" +
-      "<button class=\"btn sm\" type=\"button\" data-chat-suggestion>Faça um Short sobre como economizar energia</button>" +
+      "<button class=\"btn sm\" type=\"button\" data-chat-suggestion>Faça um Short de 60 s com imagens de IA sobre como economizar energia</button>" +
+      "<button class=\"btn sm\" type=\"button\" data-chat-suggestion>O que falta configurar?</button>" +
       "<button class=\"btn sm\" type=\"button\" data-chat-suggestion>Calcule meu gap para o YPP</button>" +
       "<button class=\"btn sm\" type=\"button\" data-chat-suggestion>Avalie uma ideia de vídeo</button>" +
       "<button class=\"btn sm\" type=\"button\" data-chat-suggestion>Crie um roteiro de Short</button>" +
@@ -1593,7 +1594,7 @@ window.CKV = (function () {
       "<form id=\"assistantChatForm\" class=\"assistant-chat-form\">" +
       "<textarea id=\"assistantChatInput\" rows=\"2\" maxlength=\"3000\" placeholder=\"Escreva sua mensagem…\" aria-label=\"Mensagem para o assistente\"></textarea>" +
       "<button class=\"btn primary\" id=\"assistantChatSend\" type=\"submit\">Enviar</button></form>" +
-      "<div class=\"assistant-chat-footnote\">Ações de publicação continuam sujeitas à revisão humana.</div></div></div>";
+      "<div class=\"assistant-chat-footnote\">O chat não publica: os vídeos passam pela revisão. Sem canal conectado, ficam na Biblioteca.</div></div></div>";
     return prefix ? markup.split("assistantChat").join(prefix) : markup;
   }
 

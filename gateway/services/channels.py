@@ -221,6 +221,20 @@ def normalize_visual_guides(value: Any) -> dict[str, str]:
     return result
 
 
+LOCAL_CHANNEL_ID = "00000000-0000-4000-8000-00000000b1b1"
+
+
+def local_channel() -> dict[str, Any]:
+    """The internal "Biblioteca" channel: videos made without a connected channel. It runs the whole
+    pipeline like any channel, never appears in channel lists and can never be published."""
+    with m.database() as db:
+        db.execute(
+            "INSERT OR IGNORE INTO channels(id, platform, name, external_id, status, created_at, updated_at) VALUES (?, 'local', 'Biblioteca (sem canal)', 'local', 'connected', ?, ?)",
+            (LOCAL_CHANNEL_ID, m.now(), m.now()),
+        )
+        return m.row_as_channel(db.execute("SELECT * FROM channels WHERE id=?", (LOCAL_CHANNEL_ID,)).fetchone())
+
+
 def channel_row_or_404(db: sqlite3.Connection, channel_id: str) -> sqlite3.Row:
     row = db.execute("SELECT * FROM channels WHERE id=? AND deleted_at IS NULL", (channel_id,)).fetchone()
     if not row:
@@ -413,6 +427,8 @@ async def reconcile_publications(job_id: str) -> None:
 
 async def publish_to_channel(job_id: str, channel: sqlite3.Row, video: Any, metadata: dict[str, Any], confirm_not_uploaded: bool, auto_publish_at: datetime | None = None) -> None:
     """`video` is an async callable returning the local MP4, so the download happens only after a claim succeeds."""
+    if channel["platform"] == "local":
+        raise HTTPException(status_code=409, detail="Este vídeo foi feito sem canal e fica só na Biblioteca. Para publicar, gere o vídeo para um canal conectado.")
     platform, label = channel["platform"], m.PLATFORM_LABELS[channel["platform"]]
     # A "reconciliation_required" upload may already be live; only the operator can say it isn't.
     blocked = ("uploading", "processing", "published") + (() if confirm_not_uploaded else ("reconciliation_required",))

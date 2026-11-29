@@ -189,7 +189,16 @@ No OpenRouter:
 
 O chat responde em linguagem natural com o provedor de linguagem já configurado no cockpit. Ele consulta canais e trabalhos, calcula metas YPP, pontua oportunidades, inicia um plano durável, gera um roteiro de Short ou coloca um vídeo na fila. Pedido incompleto vira pergunta de esclarecimento. A conversa não publica nem aprova conteúdo.
 
-Para pedir um vídeo, diga o tema, o canal e se é Short ou vídeo longo. O seletor "Ao pedir um vídeo" escolhe o modo:
+Para pedir um vídeo, diga o tema e se é Short ou vídeo longo. Opcionalmente, diga também:
+- a duração: Short de 60, 75 ou 90 s; longo de 5, 8, 10 ou 15 min. O padrão é 75 s ou 8 min.
+- a origem das cenas: banco de filmagens, imagens geradas por IA ou vídeos gerados por IA. O padrão é o do canal ou das Configurações.
+- o canal.
+
+Sem canal conectado, ou se você disser "sem canal", o vídeo é feito no canal interno **Biblioteca**. Ele não aparece em Canais e nunca é publicado: o vídeo fica em Produções para assistir e baixar. Depois de criar o vídeo, o chat mostra o andamento a cada 5 s e oferece "Assistir" quando o vídeo fica pronto.
+
+Perguntas sobre modelos, chaves ou o que falta configurar recebem o estado real das quatro funções, com o botão "Abrir Configurações". Se o provedor de Texto escolhido não tiver chave, o app usa outro que tenha (OpenRouter, NVIDIA ou Moonshot, nessa ordem) e avisa no chat.
+
+O seletor "Ao pedir um vídeo" escolhe o modo:
 - **Mostrar o plano antes** (padrão): o chat mostra canal, formato e tema e só cria o vídeo depois de uma confirmação ("pode fazer"). O servidor bloqueia a criação sem esse plano.
 - **Criar direto (automático):** o vídeo entra na fila na mesma resposta.
 

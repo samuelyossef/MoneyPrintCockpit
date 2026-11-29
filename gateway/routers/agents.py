@@ -30,7 +30,7 @@ def analytics_platform_overview() -> dict[str, Any]:
     """Operational numbers for the Analytics tab: only rows that exist in SQLite
     plus YouTube Analytics snapshots. No estimates, no hardcoded totals."""
     with m.database() as db:
-        channels = [m.row_as_channel(row) for row in db.execute("SELECT * FROM channels WHERE deleted_at IS NULL ORDER BY created_at DESC")]
+        channels = [m.row_as_channel(row) for row in db.execute("SELECT * FROM channels WHERE deleted_at IS NULL AND platform != 'local' ORDER BY created_at DESC")]
         job_counts = {row["state"]: row["n"] for row in db.execute("SELECT state, COUNT(*) AS n FROM video_jobs WHERE deleted_at IS NULL GROUP BY state")}
         rows = db.execute(
             "SELECT p.id, p.channel_id, channels.name AS channel_name, jobs.subject, json_extract(meta.value_json, '$.title') AS title, "
@@ -196,7 +196,7 @@ def list_operators() -> dict[str, Any]:
             for row in db.execute(
                 "SELECT channels.id, channels.name, channels.platform, operators.enabled, operators.format, operators.cadence_hours, "
                 "operators.next_run_at, operators.last_run_at, operators.last_error, operators.auto_publish, operators.publish_days_json, operators.publish_time, operators.publish_timezone, operators.paused_reason FROM channels LEFT JOIN operators ON operators.channel_id = channels.id "
-                "WHERE channels.status='connected' AND channels.deleted_at IS NULL ORDER BY channels.created_at"
+                "WHERE channels.status='connected' AND channels.deleted_at IS NULL AND channels.platform != 'local' ORDER BY channels.created_at"
             )
         ]
         operator_jobs = (

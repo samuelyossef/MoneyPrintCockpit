@@ -290,15 +290,49 @@ def moonshot_config() -> tuple[str, str, str]:
     return m.config_value("moonshot_api_key"), base_url, m.config_value("moonshot_model_name") or "moonshot-v1-8k"
 
 
-def llm_config() -> tuple[str, str, str, str]:
-    """Which provider/base_url/key/model backs the gateway's own text calls (metadata, long
-    script, strategy, analytics) - independent of what Turbo itself uses for the Short's script."""
-    if m.config_value("cockpit_llm_provider") == "nvidia":
+def _text_provider_config(provider: str) -> tuple[str, str, str, str]:
+    if provider == "nvidia":
         return "nvidia", m.NVIDIA_BASE_URL, m.config_value("nvidia_api_key"), m.config_value("nvidia_text_model") or m.NVIDIA_DEFAULT_TEXT_MODEL
-    if m.config_value("cockpit_llm_provider") == "openrouter":
+    if provider == "openrouter":
         return "openrouter", m.OPENROUTER_BASE_URL, m.config_value("openrouter_api_key"), m.config_value("openrouter_text_model") or m.OPENROUTER_DEFAULT_TEXT_MODEL
     key, base_url, model = m.moonshot_config()
     return "moonshot", base_url, key, model
+
+
+def text_provider_status() -> tuple[str, str]:
+    """(chosen, in use): the Texto provider picked in Configurações, and the one actually used -
+    the first provider with a key when the chosen one has none."""
+    chosen = m.config_value("cockpit_llm_provider") or "moonshot"
+    for provider in (chosen, "openrouter", "nvidia", "moonshot"):
+        if _text_provider_config(provider)[2]:
+            return chosen, provider
+    return chosen, chosen
+
+
+PROVIDER_NAMES = {"moonshot": "Kimi (Moonshot)", "nvidia": "NVIDIA", "openrouter": "OpenRouter"}
+
+
+def app_status_summary() -> dict[str, Any]:
+    """What the assistant may say about the app's setup: provider and model per function, which
+    keys exist and which AI scene sources are ready. Never includes a key."""
+    chosen, used = text_provider_status()
+    summary: dict[str, Any] = {"texto": {"provedor": PROVIDER_NAMES.get(used, used), "modelo": llm_config()[3], "tem_chave": bool(llm_config()[2])}}
+    if chosen != used:
+        summary["texto"]["observacao"] = f"{PROVIDER_NAMES.get(chosen, chosen)} foi escolhido, mas não tem chave"
+    for function, name in (("vision", "visao"), ("image", "imagem"), ("video", "video")):
+        provider, _, key, model = function_config(function)
+        explicit = bool(m.config_value(f"{function}_provider")) or function == "image"
+        summary[name] = ({"provedor": PROVIDER_NAMES.get(provider, provider), "modelo": model, "tem_chave": bool(key)} if explicit and provider
+                         else {"provedor": "mesmo do texto" if function == "vision" else "desativado"})
+    summary["chaves"] = {PROVIDER_NAMES[provider]: bool(_text_provider_config(provider)[2]) for provider in PROVIDER_NAMES}
+    summary["origens_ia_prontas"] = {"imagens": ai_source_ready("ai_images"), "videos": ai_source_ready("ai_video")}
+    return summary
+
+
+def llm_config() -> tuple[str, str, str, str]:
+    """Which provider/base_url/key/model backs the gateway's own text calls (scripts, metadata,
+    strategy, chat). Automatic generation hands Turbo a finished script, so this covers it too."""
+    return _text_provider_config(text_provider_status()[1])
 
 
 def llm_task(prompt: str, json_mode: bool) -> Literal["json", "outline", "script"]:

@@ -19,7 +19,7 @@ router = APIRouter()
 @router.get("/api/channels")
 def list_channels() -> list[dict[str, Any]]:
     with m.database() as db:
-        return [m.row_as_channel(row) for row in db.execute("SELECT * FROM channels WHERE deleted_at IS NULL ORDER BY created_at DESC")]
+        return [m.row_as_channel(row) for row in db.execute("SELECT * FROM channels WHERE deleted_at IS NULL AND platform != 'local' ORDER BY created_at DESC")]
 
 
 @router.patch("/api/channels/{channel_id}")

@@ -19,6 +19,41 @@ from gateway import main as m
 router = APIRouter()
 PLAN_PREFIX = "Plano do vídeo:"
 FORMAT_LABELS = {"short": "Short (vertical)", "long": "vídeo longo (horizontal)"}
+SOURCE_LABELS = {"": "padrão do canal ou das Configurações", "stock": "banco de filmagens (Pexels, Pixabay, Coverr)",
+                 "ai_images": "imagens geradas por IA", "ai_video": "vídeos gerados por IA"}
+SHORT_SECONDS = {60: 4, 75: 5, 90: 6}  # paragraph_number that gives each Short length
+LONG_MINUTES = {5, 8, 10, 15}
+NO_CHANNEL_WORDS = {"sem canal", "biblioteca", "nenhum", "nenhum canal", "local"}
+
+
+def _number(value: Any) -> int | None:
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _video_options(format: str, args: dict[str, Any]) -> tuple[dict[str, Any], str, str] | dict[str, Any]:
+    """Turns chat args into generation settings: (settings, source label, duration label), or a reply."""
+    source = str(args.get("source") or "").strip().lower()
+    if source not in SOURCE_LABELS:
+        return {"action": "clarify", "message": "As cenas vêm do banco de filmagens, de imagens geradas por IA ou de vídeos gerados por IA?"}
+    if source in m.AI_SOURCES and not m.ai_source_ready(source):
+        return {"action": "settings_needed", "message": m.ai_source_missing_detail(source)}
+    settings: dict[str, Any] = {"video_source": source} if source else {}
+    if format == "short":
+        seconds = _number(args.get("seconds")) or 75
+        if seconds not in SHORT_SECONDS:
+            return {"action": "clarify", "message": "O Short pode ter 60, 75 ou 90 segundos. Qual prefere?"}
+        settings["paragraph_number"] = SHORT_SECONDS[seconds]
+        duration = f"{seconds} s"
+    else:
+        minutes = _number(args.get("minutes")) or 8
+        if minutes not in LONG_MINUTES:
+            return {"action": "clarify", "message": "O vídeo longo pode ter 5, 8, 10 ou 15 minutos. Qual prefere?"}
+        settings["target_minutes"] = minutes
+        duration = f"{minutes} min"
+    return settings, SOURCE_LABELS[source], duration
 
 
 async def _video_action(action: str, input: Any, channel: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
@@ -28,11 +63,18 @@ async def _video_action(action: str, input: Any, channel: dict[str, Any], args: 
         return {"action": "clarify", "message": "Quer um Short (vertical) ou um vídeo longo (horizontal)?"}
     if not subject:
         return {"action": "clarify", "message": "Qual é o tema do vídeo?"}
+    options = _video_options(format, args)
+    if isinstance(options, dict):
+        return options
+    settings, source_label, duration = options
+    local = channel.get("platform") == "local"
+    destination = "Biblioteca (sem canal; fica guardado, sem publicar)" if local else channel.get("name")
     last_assistant = next((item.content for item in reversed(input.messages) if item.role == "assistant"), "")
     # Server-side guard: in plan mode the LLM cannot skip the plan step.
     if action == "video_plan" or (input.mode == "plan" and not last_assistant.startswith(PLAN_PREFIX)):
-        return {"action": "video_plan", "data": {"channel_id": channel["id"], "format": format, "subject": subject}, "message": (
-            f"{PLAN_PREFIX}\n- Canal: {channel.get('name')}\n- Formato: {FORMAT_LABELS[format]}\n- Tema: {subject}\n\n"
+        return {"action": "video_plan", "data": {"channel_id": channel["id"], "format": format, "subject": subject, "settings": settings}, "message": (
+            f"{PLAN_PREFIX}\n- Destino: {destination}\n- Formato: {FORMAT_LABELS[format]}, {duration}\n"
+            f"- Cenas: {source_label}\n- Tema: {subject}\n\n"
             "Posso colocar na fila? Responda “pode fazer” ou diga o que mudar."
         )}
     if channel.get("status") != "connected":
@@ -43,18 +85,47 @@ async def _video_action(action: str, input: Any, channel: dict[str, Any], args: 
     try:
         project = m.get_or_create_project(m.PROJECT_NAMES[format], str(channel.get("language") or "pt-BR"))
         batch = await run_in_threadpool(create_auto_batch, project["id"], AutoGenerationInput(
-            format=format, channel_ids=[channel["id"]], subject=subject, client_request_id=request_id,
+            format=format, channel_ids=[channel["id"]], subject=subject, client_request_id=request_id, settings=settings,
         ))
     except HTTPException as exc:
         return {"action": "clarify", "message": str(exc.detail)}
     return {"action": "create_video", "data": {"batch_id": batch["batch_id"]}, "message": (
-        f"Vídeo na fila: {FORMAT_LABELS[format]} sobre “{subject}” para {channel.get('name')}. "
-        "Ele passa pela revisão normal; nada é publicado pelo chat."
+        f"Vídeo na fila: {FORMAT_LABELS[format]} de {duration} sobre “{subject}”, com {source_label}, para {destination}. "
+        "Acompanhe o andamento aqui. Ele passa pela revisão normal; nada é publicado pelo chat."
     )}
+
+
+def _settings_status_message() -> str:
+    status = m.app_status_summary()
+    names = {"texto": "Texto", "visao": "Visão", "imagem": "Imagem", "video": "Vídeo"}
+    lines = []
+    for key, label in names.items():
+        item = status[key]
+        if "modelo" in item:
+            line = f"- {label}: {item['provedor']} · {item['modelo']}" + ("" if item.get("tem_chave") else " (sem chave)")
+        else:
+            line = f"- {label}: {item['provedor']}"
+        if item.get("observacao"):
+            line += f" — {item['observacao']}"
+        lines.append(line)
+    keys = ", ".join(f"{name} {'✓' if ok else '✗'}" for name, ok in status["chaves"].items())
+    ready = status["origens_ia_prontas"]
+    missing = [label for label, ok in (("imagens de IA", ready["imagens"]), ("vídeos de IA", ready["videos"])) if not ok]
+    return ("Configuração atual dos modelos:\n" + "\n".join(lines) + f"\n\nChaves: {keys}."
+            + (f"\nPara usar {' e '.join(missing)}, escolha o provedor e o modelo da função em Configurações." if missing else ""))
 
 
 @router.post("/api/assistant/chat")
 async def assistant_chat(input: m.AssistantChatInput) -> dict[str, Any]:
+    result = await _assistant_reply(input)
+    chosen, used = m.text_provider_status()
+    if chosen != used:
+        result["notice"] = (f"Usando {m.PROVIDER_NAMES.get(used, used)} para o Texto, porque "
+                            f"{m.PROVIDER_NAMES.get(chosen, chosen)} está escolhido mas não tem chave. Ajuste em Configurações.")
+    return result
+
+
+async def _assistant_reply(input: Any) -> dict[str, Any]:
     channels = m.list_channels()
     channel_context = [
         {key: channel.get(key) for key in ("id", "name", "platform", "niche", "language", "status")}
@@ -85,12 +156,18 @@ async def assistant_chat(input: m.AssistantChatInput) -> dict[str, Any]:
         "Para workflow_status, forneça workflow_id. Para ações que dependem de canal, use o canal selecionado "
         "ou um nome que corresponda exatamente à lista. "
         "Para fazer um vídeo use video_plan (mostrar o plano sem criar nada) ou create_video (colocar o vídeo na fila), "
-        "ambos com args.channel, args.format (short ou long) e args.subject; se faltar canal, formato ou tema, use clarify. "
-        "No modo auto, use create_video assim que tiver canal, formato e tema. No modo plan, use video_plan primeiro "
+        "ambos com args.format (short ou long), args.subject e, quando o usuário disser, args.channel (nome do canal ou \"sem canal\"), "
+        "args.source (stock, ai_images ou ai_video), args.seconds (Short: 60, 75 ou 90) e args.minutes (longo: 5, 8, 10 ou 15). "
+        "Não pergunte origem nem duração se o usuário não falar delas: o padrão é o do canal e 75 s ou 8 min. "
+        "Sem canais conectados, o vídeo vai para a Biblioteca, sem publicar. Se faltar formato ou tema, use clarify. "
+        "No modo auto, use create_video assim que tiver formato e tema. No modo plan, use video_plan primeiro "
         "e create_video somente quando o usuário confirmar o último plano. "
+        "Use settings_status quando perguntarem sobre modelos, provedores, chaves ou o que falta configurar. "
+        "Responda perguntas sobre o app usando o estado abaixo; não invente configurações. "
         "Responda somente com um objeto JSON neste formato: "
-        '{"action":"reply|clarify|growth_goal|growth_score|growth_plan|script_proposal|short_script|video_plan|create_video|channels|jobs|workflow_status|system_status","message":"texto curto","args":{}}'
+        '{"action":"reply|clarify|growth_goal|growth_score|growth_plan|script_proposal|short_script|video_plan|create_video|settings_status|channels|jobs|workflow_status|system_status","message":"texto curto","args":{}}'
         + "\nModo: " + input.mode
+        + "\nEstado do app: " + json.dumps(m.app_status_summary(), ensure_ascii=False)
         + "\nCanal selecionado: " + json.dumps(input.channel_id, ensure_ascii=False)
         + "\nCanais disponíveis: " + json.dumps(channel_context, ensure_ascii=False)
         + "\nHistórico: " + json.dumps(transcript, ensure_ascii=False)
@@ -102,6 +179,8 @@ async def assistant_chat(input: m.AssistantChatInput) -> dict[str, Any]:
 
     if action in {"reply", "clarify"}:
         return {"action": action, "message": message or "Pode me contar um pouco mais sobre o que você precisa?"}
+    if action == "settings_status":
+        return {"action": action, "message": _settings_status_message(), "data": m.app_status_summary()}
     if action == "channels":
         if not channels:
             return {"action": action, "message": "Ainda não há canais cadastrados. Conecte um canal na área Canais."}
@@ -122,7 +201,8 @@ async def assistant_chat(input: m.AssistantChatInput) -> dict[str, Any]:
         return {"action": action, "message": (
             f"Estado do sistema: {status.get('status', 'indisponível')}. "
             f"Banco de dados: {'conectado' if status.get('database') else 'indisponível'}; "
-            f"MoneyPrinter Turbo: {'conectado' if status.get('turbo') else 'indisponível'}."
+            f"MoneyPrinter Turbo: {'conectado' if status.get('turbo') else 'indisponível'}. "
+            f"Texto em uso: {m.PROVIDER_NAMES.get(m.text_provider_status()[1], '')} ({m.llm_config()[3]})."
         ), "data": status}
     if action == "workflow_status":
         try:
@@ -137,6 +217,9 @@ async def assistant_chat(input: m.AssistantChatInput) -> dict[str, Any]:
         ), "data": workflow}
 
     channel = m._assistant_channel(channels, input.channel_id, args)
+    wants_library = str(args.get("channel") or "").strip().casefold() in NO_CHANNEL_WORDS
+    if action in {"video_plan", "create_video"} and (wants_library or (not channel and not channels)):
+        channel = m.local_channel()
     if not channel:
         detail = "Conecte um canal antes de continuar." if not channels else "Selecione um canal ou diga o nome exato dele."
         return {"action": "clarify", "message": detail}

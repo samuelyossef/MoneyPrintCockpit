@@ -4,6 +4,14 @@ Mudanças relevantes do MoneyPrinter Cockpit são registradas aqui por versão. 
 
 ## [Unreleased]
 
+- Assistente integrado:
+  - O Texto usa outro provedor que tenha chave quando o escolhido não tem, e o chat avisa.
+  - O chat cria vídeos sem canal conectado, no canal interno "Biblioteca", que não aparece nas listas e não pode ser publicado.
+  - O chat aceita a origem das cenas (banco, imagens de IA, vídeos de IA) e a duração.
+  - O chat acompanha o andamento do vídeo criado até ficar pronto, com o link "Assistir".
+  - Nova ação `settings_status`, que responde com o estado real dos modelos por função.
+  - Corrige a escolha de canal pelo nome no chat: o prompt usava `args.channel`, mas a resolução só lia `channel_name`.
+
 - Modelo por função: Texto, Visão, Imagem e Vídeo têm provedor e modelo próprios em Configurações, com listas ao vivo filtradas por função. Uma chave OpenRouter serve às quatro funções.
   - A curadoria e a revisão passam a usar o modelo de Visão, e não mais o de Texto.
   - A geração de imagem pode usar o OpenRouter (`/images`).

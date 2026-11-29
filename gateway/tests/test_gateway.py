@@ -102,6 +102,70 @@ class GatewayContractTests(unittest.TestCase):
         self.assertEqual(confirmed["action"], "create_video")
         self.assertEqual(self._batches(), 1)
 
+    def _write_config(self, text):
+        config_dir = self.main.DATA_DIR / "moneyprinter"
+        config_dir.mkdir(parents=True, exist_ok=True)
+        (config_dir / "config.toml").write_text(text, encoding="utf-8")
+
+    def _chat_no_channels(self, decision, mode="auto", content="faz um Short"):
+        async def fake_llm(*_args, **_kwargs):
+            return json.dumps(decision)
+        with patch.object(self.main, "llm_chat", new=fake_llm):
+            return asyncio.run(self.main.assistant_chat(self.main.AssistantChatInput(
+                messages=[{"role": "user", "content": content}], mode=mode)))
+
+    def test_text_falls_back_to_a_provider_that_has_a_key(self):
+        self._write_config('cockpit_llm_provider = "moonshot"\nmoonshot_api_key = ""\nopenrouter_api_key = "sk-or-secret"\n')
+        self.assertEqual(self.main.text_provider_status(), ("moonshot", "openrouter"))
+        self.assertEqual(self.main.llm_config()[:3], ("openrouter", self.main.OPENROUTER_BASE_URL, "sk-or-secret"))
+        self._write_config('cockpit_llm_provider = "moonshot"\nmoonshot_api_key = ""\n')
+        self.assertEqual(self.main.text_provider_status(), ("moonshot", "moonshot"))
+        self.assertEqual(self.main.llm_config()[2], "")  # nothing to fall back to: llm_chat keeps its 409
+
+    def test_chat_makes_a_video_without_channels_in_the_library(self):
+        reply = self._chat_no_channels({"action": "create_video", "args": {"format": "short", "subject": "Café", "source": "stock", "seconds": 60}})
+        self.assertEqual(reply["action"], "create_video")
+        self.assertIn("Biblioteca", reply["message"])
+        with self.main.database() as db:
+            item = db.execute("SELECT channel_id FROM generation_batch_items WHERE batch_id=?", (reply["data"]["batch_id"],)).fetchone()
+            local = db.execute("SELECT * FROM channels WHERE id=?", (self.main.LOCAL_CHANNEL_ID,)).fetchone()
+        self.assertEqual(item["channel_id"], self.main.LOCAL_CHANNEL_ID)
+        self.assertNotIn(self.main.LOCAL_CHANNEL_ID, [channel["id"] for channel in self.main.list_channels()])
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException) as refused:
+            asyncio.run(self.main.publish_to_channel("job", local, None, {}, False))
+        self.assertEqual(refused.exception.status_code, 409)
+
+    def test_chat_passes_source_and_duration_to_generation(self):
+        captured = []
+
+        def fake_batch(project_id, request):
+            captured.append(request)
+            return {"batch_id": "b-1", "status": "accepted"}
+        with patch("gateway.auto_generation.create_auto_batch", new=fake_batch):
+            short = self._chat_no_channels({"action": "create_video", "args": {"format": "short", "subject": "Café", "seconds": 90, "source": "stock"}})
+            long = self._chat_no_channels({"action": "create_video", "args": {"format": "long", "subject": "Café", "minutes": 15}}, content="longo")
+        self.assertEqual((short["action"], long["action"]), ("create_video", "create_video"))
+        self.assertEqual(captured[0].settings, {"video_source": "stock", "paragraph_number": 6})
+        self.assertEqual(captured[1].settings, {"target_minutes": 15})
+        plan = self._chat_no_channels({"action": "video_plan", "args": {"format": "short", "subject": "Café", "seconds": 60, "source": "stock"}}, mode="plan")
+        self.assertIn("60 s", plan["message"])
+        self.assertIn("banco de filmagens", plan["message"])
+        bad_length = self._chat_no_channels({"action": "create_video", "args": {"format": "short", "subject": "Café", "seconds": 45}})
+        self.assertEqual(bad_length["action"], "clarify")
+        no_video_model = self._chat_no_channels({"action": "create_video", "args": {"format": "short", "subject": "Café", "source": "ai_video"}})
+        self.assertEqual(no_video_model["action"], "settings_needed")
+        self.assertEqual(len(captured), 2)
+
+    def test_chat_settings_status_tells_the_real_setup_without_keys(self):
+        self._write_config('cockpit_llm_provider = "moonshot"\nmoonshot_api_key = ""\nopenrouter_api_key = "sk-or-secret"\nnvidia_api_key = "nv-secret"\n')
+        reply = self._chat_no_channels({"action": "settings_status"}, content="o que falta configurar?")
+        self.assertEqual(reply["action"], "settings_status")
+        for text in ("Texto: OpenRouter", "Imagem: NVIDIA", "Vídeo: desativado", "vídeos de IA"):
+            self.assertIn(text, reply["message"])
+        self.assertIn("Moonshot", reply["notice"])
+        self.assertNotIn("secret", json.dumps(reply))
+
     def test_chat_reports_disconnected_channel_without_error(self):
         decision = {"action": "create_video", "args": {"channel": "Dicas", "format": "short", "subject": "Conta de luz"}}
         result = self._chat(decision, mode="auto", status="disconnected")

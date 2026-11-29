@@ -1739,21 +1739,47 @@
 
     const render = () => {
       if (!assistantMessages.length) {
-        feed.innerHTML = '<div class="assistant-chat-welcome"><div class="assistant-avatar">MP</div><div><strong>Assistente MoneyPrinter</strong><p>Descreva o vídeo que você quer (tema, canal e se é Short ou longo) e eu coloco na fila. Também respondo perguntas, calculo metas e escrevo roteiros.</p></div></div>';
+        feed.innerHTML = '<div class="assistant-chat-welcome"><div class="assistant-avatar">MP</div><div><strong>Assistente MoneyPrinter</strong><p>Descreva o vídeo: tema, Short ou longo e, se quiser, duração, canal e se as cenas vêm do banco, de imagens de IA ou de vídeos de IA. Sem canal conectado, o vídeo fica na Biblioteca. Também digo o que está configurado e o que falta.</p></div></div>';
       } else {
         feed.innerHTML = assistantMessages.map(item =>
           '<div class="assistant-chat-row ' + (item.role === "user" ? "is-user" : "is-assistant") + '">' +
           '<div class="assistant-chat-bubble">' + esc(item.content) +
-          (item.goto ? '<div><button class="btn sm" type="button" data-goto="' + esc(item.goto) + '">Acompanhar em Produções</button></div>' : "") +
+          (item.status ? '<div class="card-note" style="margin-top:6px">' + esc(item.status) + '</div>' : "") +
+          (item.notice ? '<div class="card-note" style="margin-top:6px;color:var(--warn)">' + esc(item.notice) + '</div>' : "") +
+          ((item.actions || []).length ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' + item.actions.map(action => action.href
+            ? '<a class="btn sm" href="' + esc(action.href) + '" target="_blank" rel="noopener">' + esc(action.label) + '</a>'
+            : '<button class="btn sm" type="button" data-goto="' + esc(action.view) + '">' + esc(action.label) + '</button>').join("") + '</div>' : "") +
           '</div></div>'
         ).join("");
       }
       feed.scrollTop = feed.scrollHeight;
     };
-    const addMessage = (role, content, goto) => {
-      assistantMessages.push(goto ? { role, content, goto } : { role, content });
+    const addMessage = (role, content, extra) => {
+      const message = { role, content, ...(extra || {}) };
+      assistantMessages.push(message);
       assistantMessages = assistantMessages.slice(-32);
       render();
+      return message;
+    };
+    const ITEM_STATES = { queued: "Na fila", processing: "Preparando roteiro e cenas", submitted: "Renderizando", repairing: "Corrigindo", paused: "Pausado", failed: "Falhou", completed: "Pronto", approved: "Aprovado" };
+    // Follows the batch the chat created until it finishes, updating that message's status line.
+    const followBatch = async (message, batchId) => {
+      for (let attempt = 0; attempt < 1440; attempt++) {
+        try {
+          const batch = await request(`/generation-batches/${encodeURIComponent(batchId)}`);
+          const item = (batch.items || [])[0] || {};
+          const state = item.job_state || item.state;
+          const progress = Number(item.job_progress) > 0 && batch.status === "processing" ? ` · ${Math.round(Number(item.job_progress))}%` : "";
+          message.status = `Andamento: ${ITEM_STATES[state] || ITEM_STATES[item.state] || state || "Na fila"}${progress}${item.error ? ` — ${item.error}` : ""}`;
+          if (batch.status !== "processing") {
+            if (item.job_id && item.artifact_id) message.actions = [{ label: "Assistir", href: `${API}/jobs/${encodeURIComponent(item.job_id)}/artifacts/${encodeURIComponent(item.artifact_id)}/stream` }, ...(message.actions || [])];
+            render();
+            return;
+          }
+          render();
+        } catch (_) { /* Gateway briefly offline: keep following. */ }
+        await new Promise(resolve => setTimeout(resolve, 5000));
+      }
     };
     const send = async () => {
       const content = input.value.trim();
@@ -1768,9 +1794,14 @@
           method: "POST",
           body: JSON.stringify({ messages: assistantMessages.slice(-16).map(({ role, content }) => ({ role, content })), channel_id: channel.value || null, mode: mode.value }),
         });
-        addMessage("assistant", result.message || "Não recebi uma resposta.", result.action === "create_video" ? "producoes" : "");
+        const settingsButton = [{ label: "Abrir Configurações", view: "config" }];
+        const actions = result.action === "create_video" ? [{ label: "Acompanhar em Produções", view: "producoes" }]
+          : ["settings_status", "settings_needed"].includes(result.action) ? settingsButton : [];
+        const message = addMessage("assistant", result.message || "Não recebi uma resposta.", { actions, notice: result.notice || "" });
+        if (result.action === "create_video" && result.data && result.data.batch_id) followBatch(message, result.data.batch_id);
       } catch (error) {
-        addMessage("assistant", "Não consegui concluir: " + error.message);
+        addMessage("assistant", "Não consegui concluir: " + error.message,
+          /Configura/.test(error.message) ? { actions: [{ label: "Abrir Configurações", view: "config" }] } : {});
       } finally {
         input.disabled = false;
         sendButton.disabled = false;

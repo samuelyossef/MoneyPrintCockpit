@@ -184,7 +184,7 @@ def validate_publish_channels(channels: list[sqlite3.Row], format: str | None) -
     for channel in channels:
         if channel["status"] != "connected":
             raise HTTPException(status_code=409, detail=f"O canal {channel['name']} não está conectado. Reconecte em Canais.")
-        if format == "long" and channel["platform"] != "youtube":
+        if format == "long" and channel["platform"] not in {"youtube", "local"}:
             raise HTTPException(status_code=409, detail="TikTok recebe apenas Shorts. Escolha um canal do YouTube para vídeos longos.")
     # publications is UNIQUE(job_id, platform): one post per platform per video.
     if len({channel["platform"] for channel in channels}) < len(channels):

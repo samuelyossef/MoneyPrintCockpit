@@ -121,7 +121,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         growth_store.ensure_schema()
         with database() as db:
             channels = [dict(row) for row in db.execute(
-                "SELECT id, platform, name, niche, language, status FROM channels WHERE deleted_at IS NULL"
+                "SELECT id, platform, name, niche, language, status FROM channels WHERE deleted_at IS NULL AND platform != 'local'"
             )]
         for channel in channels:
             growth_store.sync_channel(channel)
@@ -326,7 +326,7 @@ class VisualTermsInput(BaseModel):
 YOUTUBE_SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly", "https://www.googleapis.com/auth/yt-analytics.readonly"]
 LANGUAGE_PATTERN = r"[a-z]{2,3}(-[A-Za-z0-9]{2,8})*"
 UPLOAD_POST_BASE = "https://api.upload-post.com"
-PLATFORM_LABELS = {"youtube": "YouTube Studio", "tiktok": "TikTok"}
+PLATFORM_LABELS = {"youtube": "YouTube Studio", "tiktok": "TikTok", "local": "Biblioteca"}
 # ponytail: in-memory OAuth state; a Gateway restart mid-consent just means clicking "Conectar" again.
 oauth_flows: dict[str, tuple[Any, dict[str, Any], str]] = {}
 
@@ -642,6 +642,9 @@ from gateway.services.settings import (  # noqa: F401
     config_value,
     moonshot_config,
     llm_config,
+    text_provider_status,
+    app_status_summary,
+    PROVIDER_NAMES,
     llm_task,
     llm_chat,
     parse_json_object,
@@ -686,6 +689,8 @@ from gateway.services.channels import (  # noqa: F401
     row_as_channel,
     normalize_visual_guides,
     channel_row_or_404,
+    local_channel,
+    LOCAL_CHANNEL_ID,
     update_channel,
     upload_post_request,
     youtube_channel_info,
