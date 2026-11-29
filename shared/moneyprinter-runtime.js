@@ -518,6 +518,7 @@
   }
   checkHealth();
 
+  let configOpen = false;
   async function fetchProviders() {
     try {
       const [providers, nvidiaModels] = await Promise.all([
@@ -618,6 +619,11 @@
      the stored settings, not onto factory defaults, so a partial save from
      one tab never wipes another tab's saved fields. */
   async function bindConfigSettings(body, notify) {
+    // Re-ask the provider for its models every time Configurações opens. Only on the closed->open
+    // transition: fetchProviders re-renders this view, and refetching on every render would loop.
+    const open = !!document.querySelector("#cfgBody");
+    if (open && !configOpen) fetchProviders();
+    configOpen = open;
     bindKeyValidation(body);
     const nvidiaSelect = body.querySelector("#cfgNvidiaTextModel");
     const nvidiaInfo = body.querySelector("#cfgNvidiaModelInfo");

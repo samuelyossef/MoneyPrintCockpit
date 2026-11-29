@@ -1,10 +1,8 @@
 """Generation defaults, provider config and LLM plumbing."""
 from __future__ import annotations
 
-import hashlib
 import json
 import re
-import time
 from typing import Any, AsyncIterator, Literal
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -78,23 +76,14 @@ def nvidia_model_or_422(model: str) -> str:
 
 
 async def nvidia_model_catalog() -> dict[str, Any]:
-    """Returns only supported chat models and never exposes NVIDIA credentials.
-
-    /v1/models is a discovery endpoint, not an authentication probe.  Availability
-    is therefore advisory; the explicit test endpoint is the proof that a selected
-    model can complete a request with the configured key.
-    """
+    """Asks NVIDIA on every call and returns only the models it lists right now, so a model the
+    provider retires disappears at once. Never exposes NVIDIA credentials."""
     config_path = m.DATA_DIR / "moneyprinter" / "config.toml"
     config = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
     key = m._config_string(config, "nvidia_api_key")
     selected = m._config_string(config, "nvidia_text_model") or m.NVIDIA_DEFAULT_TEXT_MODEL
-    fingerprint = hashlib.sha256(key.encode("utf-8")).hexdigest() if key else ""
-    cached = m._nvidia_catalog_cache
-    if cached.get("fingerprint") == fingerprint and cached.get("expires_at", 0.0) > time.monotonic():
-        return {**cached["value"], "selected_model": selected}
-
     checked_at = m.now()
-    available_ids: list[str] | None = None
+    available_ids: list[str] = []
     catalog_status = "unavailable"
     try:
         # /v1/models answers without a key, so the full provider catalog shows even before setup.
@@ -111,21 +100,17 @@ async def nvidia_model_catalog() -> dict[str, Any]:
         catalog_status = "unavailable"
 
     curated = {model["id"]: model for model in m.NVIDIA_MODELS}
-    if available_ids is None:
-        models = [{**model, "capabilities": dict(model["capabilities"]), "available": None} for model in m.NVIDIA_MODELS]
-    else:
-        # Every model the provider lists; the ones the Cockpit has tuned come first, with their descriptions.
-        ordered = [model_id for model_id in curated if model_id in available_ids] + [model_id for model_id in available_ids if model_id not in curated]
-        models = [{**curated[model_id], "capabilities": dict(curated[model_id]["capabilities"]), "available": True} if model_id in curated
-                  else {"id": model_id, "label": model_id.split("/")[-1], "provider": model_id.split("/")[0], "description": "", "capabilities": {}, "available": True}
-                  for model_id in ordered]
-        if selected not in available_ids:
-            models.insert(0, {"id": selected, "label": selected.split("/")[-1], "provider": selected.split("/")[0],
-                              "description": "Retirado pela NVIDIA; escolha outro modelo.", "capabilities": {}, "available": False})
+    # The ones the Cockpit has tuned come first, with their descriptions; the rest keep the provider's names.
+    ordered = [model_id for model_id in curated if model_id in available_ids] + [model_id for model_id in available_ids if model_id not in curated]
+    models = [{**curated[model_id], "capabilities": dict(curated[model_id]["capabilities"]), "available": True} if model_id in curated
+              else {"id": model_id, "label": model_id.split("/")[-1], "provider": model_id.split("/")[0], "description": "", "capabilities": {}, "available": True}
+              for model_id in ordered]
     value = {"models": models, "catalog_status": catalog_status, "checked_at": checked_at}
-    m._nvidia_catalog_cache.clear()
-    m._nvidia_catalog_cache.update({"fingerprint": fingerprint, "expires_at": time.monotonic() + m.NVIDIA_CATALOG_CACHE_SECONDS, "value": value})
-    return {**value, "selected_model": selected}
+    if catalog_status == "available":
+        # Last good list, used by nvidia_model_or_422 to accept only models the provider still offers.
+        m._nvidia_catalog_cache.clear()
+        m._nvidia_catalog_cache["value"] = value
+    return {**value, "selected_model": selected, "selected_available": selected in available_ids}
 
 
 def nvidia_chat_body(

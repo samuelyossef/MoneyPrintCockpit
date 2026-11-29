@@ -184,7 +184,6 @@ NVIDIA_DEFAULT_TEXT_MODEL = "moonshotai/kimi-k3.1-pro"
 NVIDIA_DEFAULT_VISION_MODEL = "moonshotai/kimi-k3.1-pro"
 NVIDIA_DEFAULT_IMAGE_MODEL = "black-forest-labs/flux.1-schnell"
 NVIDIA_GENAI_BASE_URL = "https://ai.api.nvidia.com/v1/genai"
-NVIDIA_CATALOG_CACHE_SECONDS = 600
 NVIDIA_PROBE_TIMEOUT_SECONDS = 30
 # Long-form scripts issue several sequential completions.  Kimi K3 may spend
 # substantial time reasoning before returning a section, so the ordinary 180s
@@ -216,7 +215,7 @@ NVIDIA_TASK_TOKEN_LIMITS = {"json": 2048, "outline": 4096, "script": 8192, "test
 # not change the profiles used by metadata, agents, or the Turbo integration.
 FAST_LONG_SCRIPT_MAX_TOKENS = 4096
 FAST_LONG_SECTION_MAX_TOKENS = 1536
-_nvidia_catalog_cache: dict[str, Any] = {"expires_at": 0.0}
+_nvidia_catalog_cache: dict[str, Any] = {}
 
 
 # VideoParams fields from MoneyPrinterTurbo v1.3.7 app/models/schema.py that the

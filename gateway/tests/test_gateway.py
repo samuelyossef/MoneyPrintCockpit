@@ -457,38 +457,36 @@ class GatewayContractTests(unittest.TestCase):
         self.assertFalse(response["restart_required"])
         self.assertFalse(response["turbo_pending_restart"])
 
-    def test_nvidia_catalog_lists_every_provider_model_and_caches(self):
+    def test_nvidia_catalog_asks_the_provider_every_time(self):
         from unittest.mock import AsyncMock, patch
         config_dir = self.main.DATA_DIR / "moneyprinter"
         config_dir.mkdir(parents=True, exist_ok=True)
         (config_dir / "config.toml").write_text('nvidia_api_key = "nv-secret"\nnvidia_text_model = "moonshotai/kimi-k3.1-pro"\n', encoding="utf-8")
-        self.main._nvidia_catalog_cache.clear()
         self.addCleanup(self.main._nvidia_catalog_cache.clear)
-        response = type("R", (), {"status_code": 200, "json": lambda self: {"data": [{"id": "unrelated/model"}, {"id": "moonshotai/kimi-k3.1-pro"}]}})()
+        listing = {"data": [{"id": "unrelated/model"}, {"id": "moonshotai/kimi-k3.1-pro"}]}
+        response = type("R", (), {"status_code": 200, "json": lambda self: listing})()
         with patch("httpx.AsyncClient.get", new=AsyncMock(return_value=response)) as get:
             first = asyncio.run(self.main.nvidia_model_catalog())
+            listing["data"] = [{"id": "unrelated/model"}]  # the provider retires the selected model
             second = asyncio.run(self.main.nvidia_model_catalog())
-        self.assertEqual(get.await_count, 1)
+        self.assertEqual(get.await_count, 2)
         # Curated models first (with their description), then everything else the provider lists.
         self.assertEqual([model["id"] for model in first["models"]], ["moonshotai/kimi-k3.1-pro", "unrelated/model"])
-        self.assertTrue(all(model["available"] for model in first["models"]))
         self.assertTrue(first["models"][0]["description"])
         self.assertEqual(first["models"][1]["label"], "model")
-        self.assertEqual(second["selected_model"], "moonshotai/kimi-k3.1-pro")
+        self.assertTrue(first["selected_available"])
+        # A retired model is not offered, not even the saved one; the UI is told so it can warn.
+        self.assertEqual([model["id"] for model in second["models"]], ["unrelated/model"])
+        self.assertEqual((second["selected_model"], second["selected_available"]), ("moonshotai/kimi-k3.1-pro", False))
 
-    def test_nvidia_catalog_keeps_a_retired_selection_visible(self):
+    def test_nvidia_catalog_offers_nothing_when_the_provider_cannot_be_reached(self):
+        import httpx
         from unittest.mock import AsyncMock, patch
-        config_dir = self.main.DATA_DIR / "moneyprinter"
-        config_dir.mkdir(parents=True, exist_ok=True)
-        (config_dir / "config.toml").write_text('nvidia_text_model = "z-ai/glm-5.3"\n', encoding="utf-8")
-        self.main._nvidia_catalog_cache.clear()
         self.addCleanup(self.main._nvidia_catalog_cache.clear)
-        response = type("R", (), {"status_code": 200, "json": lambda self: {"data": [{"id": "z-ai/glm-5.3-flash"}]}})()
-        with patch("httpx.AsyncClient.get", new=AsyncMock(return_value=response)) as get:
+        with patch("httpx.AsyncClient.get", new=AsyncMock(side_effect=httpx.ConnectError("offline"))) as get:
             catalog = asyncio.run(self.main.nvidia_model_catalog())
         self.assertEqual(get.await_args.kwargs["headers"], {})
-        self.assertEqual(catalog["catalog_status"], "available")
-        self.assertEqual([(model["id"], model["available"]) for model in catalog["models"]], [("z-ai/glm-5.3", False), ("z-ai/glm-5.3-flash", True)])
+        self.assertEqual((catalog["catalog_status"], catalog["models"]), ("unavailable", []))
 
     def test_nvidia_profiles_and_test_request_are_model_specific(self):
         kimi = self.main.nvidia_chat_body("moonshotai/kimi-k3.1-pro", "oi", "json")

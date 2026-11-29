@@ -1123,18 +1123,15 @@ window.CKV = (function () {
       ? `<select class="set-select" id="${opts.id}" style="width:100%">${opts.opts.map(([v, t]) => `<option value="${v}" ${v === val ? "selected" : ""}>${t}</option>`).join("")}</select>`
       : `<input class="np-input" id="${opts && opts.id || ""}" style="width:100%" type="${opts && opts.type || "text"}" value="${esc(val)}" /></div>`}</div>`;
     const prov = D.__providers;
-    const nvidiaCatalog = D.__nvidiaModels || { models: [
-      { id: "moonshotai/kimi-k3.1-pro", label: "Kimi K3.1 Pro", provider: "Moonshot AI", description: "Raciocínio avançado e contexto longo.", capabilities: { text: true, image: true, reasoning: true, streaming: true }, available: null },
-      { id: "z-ai/glm-5.3", label: "GLM 5.3", provider: "Z.ai", description: "Equilibrado para roteiros, JSON e tarefas gerais.", capabilities: { text: true, image: false, reasoning: true, streaming: true }, available: null },
-      { id: "z-ai/glm-5.3-flash", label: "GLM 5.3 Flash", provider: "Z.ai", description: "Variante rápida para tarefas frequentes.", capabilities: { text: true, image: false, reasoning: true, streaming: true }, available: null },
-      { id: "nvidia/nemotron-3.5-lightning-30b-a3b", label: "Nemotron 3.5 Lightning", provider: "NVIDIA", description: "Modelo rápido para tarefas agentivas com thinking.", capabilities: { text: true, image: false, reasoning: true, streaming: true }, available: null },
-      { id: "meta/muse-glimmer-30b", label: "Muse Glimmer 30B", provider: "Meta", description: "Raciocínio multimodal com ferramentas nativas.", capabilities: { text: true, image: true, reasoning: true, streaming: true }, available: null },
-    ] };
+    // Only what NVIDIA lists right now; no hardcoded fallback, which would bring back retired models.
+    const nvidiaCatalog = D.__nvidiaModels || { models: [] };
     const nvidiaModels = nvidiaCatalog.models || [];
     const nvidiaSelected = prov && prov.nvidia_text_model || "moonshotai/kimi-k3.1-pro";
     const selectedNvidia = nvidiaModels.find(model => model.id === nvidiaSelected) || nvidiaModels[0];
     const nvidiaCapabilities = selectedNvidia ? ["Texto", selectedNvidia.capabilities && selectedNvidia.capabilities.image ? "Imagem" : "", selectedNvidia.capabilities && selectedNvidia.capabilities.reasoning ? "Raciocínio" : "", selectedNvidia.capabilities && selectedNvidia.capabilities.streaming ? "Streaming" : ""].filter(Boolean).join(" · ") : "";
-    const nvidiaCatalogNote = nvidiaCatalog.catalog_status === "available" ? "Catálogo NVIDIA atualizado." : nvidiaCatalog.catalog_status === "unauthorized" ? "A NVIDIA recusou a chave configurada." : nvidiaCatalog.catalog_status === "not_configured" ? "Configure a chave NVIDIA para consultar a disponibilidade." : "Disponibilidade não pôde ser consultada agora.";
+    const nvidiaCatalogNote = nvidiaCatalog.catalog_status === "available"
+      ? (nvidiaCatalog.selected_available === false ? `O modelo salvo (${nvidiaSelected}) saiu da NVIDIA. Escolha outro e salve.` : "Catálogo NVIDIA atualizado.")
+      : nvidiaCatalog.catalog_status === "unauthorized" ? "A NVIDIA recusou a chave configurada." : "Não foi possível consultar os modelos da NVIDIA agora.";
     const panes = {
       ia: `
         <div class="dr-sec" style="margin-top:0">Provedor de IA</div>
