@@ -331,7 +331,8 @@ class GatewayContractTests(unittest.TestCase):
         with patch.object(self.main, "detect_moonshot_region", new=self._async_return("china")):
             response = asyncio.run(self.main.update_providers(self.main.ProviderCredentials(moonshot_api_key="sk-test-secret", pexels_api_key="pex-secret")))
         self.assertEqual({key: value for key, value in response.items() if key not in {"restart_required", "turbo_pending_restart"}}, {
-            "moonshot": True, "nvidia": False, "pexels": True, "pixabay": False, "coverr": False, "upload_post": False,
+            "moonshot": True, "nvidia": False, "openrouter": False, "openrouter_text_model": self.main.OPENROUTER_DEFAULT_TEXT_MODEL,
+            "pexels": True, "pixabay": False, "coverr": False, "upload_post": False,
             "edge_tts": True, "moonshot_model": "", "llm_provider": "moonshot",
             "nvidia_text_model": self.main.NVIDIA_DEFAULT_TEXT_MODEL,
             "nvidia_vision_model": self.main.NVIDIA_DEFAULT_VISION_MODEL,
@@ -396,6 +397,70 @@ class GatewayContractTests(unittest.TestCase):
                 self.assertNotIn("rejeitada", result["detail"])
         self.assertIn(self.main.NVIDIA_DEFAULT_TEXT_MODEL, self.main.NVIDIA_MODEL_IDS)
         self.assertIn(self.main.NVIDIA_DEFAULT_VISION_MODEL, self.main.NVIDIA_MODEL_IDS)
+
+    def _openrouter_listing(self, data):
+        from unittest.mock import AsyncMock, patch
+        response = type("R", (), {"status_code": 200, "json": lambda self: {"data": data}})()
+        return patch("httpx.AsyncClient.get", new=AsyncMock(return_value=response))
+
+    def test_openrouter_catalog_lists_live_text_models_every_time(self):
+        self.addCleanup(self.main._openrouter_catalog_cache.clear)
+        data = [
+            {"id": "vendor/vision", "name": "Vendor Vision", "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text"]}},
+            {"id": "vendor/painter", "name": "Painter", "architecture": {"input_modalities": ["text"], "output_modalities": ["image"]}},
+            {"id": "openrouter/auto", "name": "Auto Router", "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text", "image"]}},
+            {"id": "acme/plain", "name": "Acme Plain", "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]}},
+        ]
+        with self._openrouter_listing(data) as get:
+            first = asyncio.run(self.main.openrouter_model_catalog())
+            data.pop(0)  # OpenRouter retires a model
+            second = asyncio.run(self.main.openrouter_model_catalog())
+        self.assertEqual(get.await_count, 2)
+        self.assertNotIn("headers", get.await_args.kwargs)
+        # Image-only output is left out; the default router comes first, then by name.
+        self.assertEqual([model["id"] for model in first["models"]], ["openrouter/auto", "acme/plain", "vendor/vision"])
+        self.assertEqual([model["capabilities"]["image"] for model in first["models"]], [True, False, True])
+        self.assertEqual([model["id"] for model in second["models"]], ["openrouter/auto", "acme/plain"])
+        self.assertTrue(second["selected_available"])
+
+    def test_validate_openrouter_key_uses_the_key_endpoint(self):
+        from unittest.mock import AsyncMock, patch
+        for status, expected in ((200, True), (401, False), (500, None)):
+            with patch("httpx.AsyncClient.get", new=AsyncMock(return_value=type("R", (), {"status_code": status})())) as get:
+                result = asyncio.run(self.main.validate_provider_key(self.main.ProviderValidation(provider="openrouter", api_key="sk-or-key")))
+            self.assertIs(result["valid"], expected, status)
+            self.assertTrue(get.await_args.args[0].endswith("/key"))
+
+    def test_switching_to_openrouter_points_gateway_turbo_and_curation_at_it(self):
+        from fastapi import HTTPException
+        self.addCleanup(self.main._openrouter_catalog_cache.clear)
+        config_dir = self.main.DATA_DIR / "moneyprinter"
+        config_dir.mkdir(parents=True, exist_ok=True)
+        (config_dir / "config.toml").write_text('llm_provider = "moonshot"\n', encoding="utf-8")
+        with self.assertRaises(HTTPException) as missing_key:
+            asyncio.run(self.main.update_providers(self.main.ProviderCredentials(llm_provider="openrouter")))
+        self.assertEqual(missing_key.exception.status_code, 409)
+        with self._openrouter_listing([
+            {"id": "acme/plain", "name": "Acme", "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]}},
+        ]):
+            asyncio.run(self.main.openrouter_model_catalog())
+        with self.assertRaises(HTTPException) as unlisted:
+            asyncio.run(self.main.update_providers(self.main.ProviderCredentials(openrouter_text_model="gone/model")))
+        self.assertEqual(unlisted.exception.status_code, 422)
+        response = asyncio.run(self.main.update_providers(self.main.ProviderCredentials(
+            llm_provider="openrouter", openrouter_api_key="sk-or-secret", openrouter_text_model="acme/plain",
+        )))
+        written = (config_dir / "config.toml").read_text(encoding="utf-8")
+        for line in ('llm_provider = "openai"', 'openai_api_key = "sk-or-secret"', f'openai_base_url = "{self.main.OPENROUTER_BASE_URL}"',
+                     'openai_model_name = "acme/plain"', 'openrouter_vision = "false"'):
+            self.assertIn(line, written)
+        self.assertTrue(response["openrouter"])
+        self.assertNotIn("sk-or-secret", json.dumps(response))
+        self.assertEqual(self.main.llm_config(), ("openrouter", self.main.OPENROUTER_BASE_URL, "sk-or-secret", "acme/plain"))
+        from gateway import visual_specialists
+        with self.assertRaises(HTTPException) as no_vision:
+            visual_specialists.vision_model()
+        self.assertEqual(no_vision.exception.status_code, 409)
 
     def test_update_providers_switches_llm_provider_to_nvidia_and_back(self):
         config_dir = self.main.DATA_DIR / "moneyprinter"

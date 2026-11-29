@@ -53,6 +53,8 @@ def provider_readiness() -> dict[str, Any]:
     return {
         "moonshot": 'moonshot_api_key = ""' not in value and "moonshot_api_key" in value,
         "nvidia": 'nvidia_api_key = ""' not in value and "nvidia_api_key" in value,
+        "openrouter": bool(m._config_string(value, "openrouter_api_key")),
+        "openrouter_text_model": m._config_string(value, "openrouter_text_model") or m.OPENROUTER_DEFAULT_TEXT_MODEL,
         "pexels": 'pexels_api_keys = []' not in value and "pexels_api_keys" in value,
         "pixabay": 'pixabay_api_keys = []' not in value and "pixabay_api_keys" in value,
         "coverr": 'coverr_api_keys = []' not in value and "coverr_api_keys" in value,
@@ -69,6 +71,11 @@ def provider_readiness() -> dict[str, Any]:
 @router.get("/api/settings/providers/nvidia/models")
 async def list_nvidia_models() -> dict[str, Any]:
     return await m.nvidia_model_catalog()
+
+
+@router.get("/api/settings/providers/openrouter/models")
+async def list_openrouter_models() -> dict[str, Any]:
+    return await m.openrouter_model_catalog()
 
 
 @router.post("/api/settings/providers/nvidia/test")
@@ -131,6 +138,14 @@ async def validate_provider_key(input: m.ProviderValidation) -> dict[str, Any]:
                 if response.status_code in {404, 410}:
                     return {"valid": None, "detail": f"O modelo de teste {m.NVIDIA_DEFAULT_TEXT_MODEL} foi retirado pela NVIDIA; a chave não pôde ser verificada."}
                 return {"valid": None, "detail": f"Não foi possível verificar a chave na NVIDIA (HTTP {response.status_code}). Tente novamente."}
+            if input.provider == "openrouter":
+                # GET /key only checks the key; it spends no credits.
+                response = await client.get(f"{m.OPENROUTER_BASE_URL}/key", headers={"Authorization": f"Bearer {input.api_key}"})
+                if response.status_code == 200:
+                    return {"valid": True, "detail": None}
+                if response.status_code in {401, 403}:
+                    return {"valid": False, "detail": "Chave rejeitada pelo OpenRouter."}
+                return {"valid": None, "detail": f"Não foi possível verificar a chave no OpenRouter (HTTP {response.status_code}). Tente novamente."}
             if input.provider == "pexels":
                 # A common query string like "test" gets served from Cloudflare's edge
                 # cache regardless of the Authorization header, making every key look
@@ -166,6 +181,7 @@ async def update_providers(input: m.ProviderCredentials) -> dict[str, Any]:
     text = config_path.read_text(encoding="utf-8")
     if input.nvidia_text_model:
         m.nvidia_model_or_422(input.nvidia_text_model)
+    openrouter_model = m.openrouter_model_or_422(input.openrouter_text_model) if input.openrouter_text_model else None
     for model in (input.nvidia_vision_model, input.nvidia_image_model):
         if model and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", model):
             raise HTTPException(status_code=422, detail="Nome de modelo NVIDIA inválido.")
@@ -173,6 +189,8 @@ async def update_providers(input: m.ProviderCredentials) -> dict[str, Any]:
     effective_provider = input.llm_provider or active_provider
     turbo_changed = bool(input.llm_provider) or (
         effective_provider == "nvidia" and bool(input.nvidia_api_key or input.nvidia_text_model)
+    ) or (
+        effective_provider == "openrouter" and bool(input.openrouter_api_key or input.openrouter_text_model)
     ) or (
         effective_provider == "moonshot" and bool(input.moonshot_api_key or input.moonshot_model_name)
     )
@@ -195,30 +213,30 @@ async def update_providers(input: m.ProviderCredentials) -> dict[str, Any]:
         text = m._toml_set(text, "nvidia_vision_model", f'"{m._toml_escape(input.nvidia_vision_model)}"')
     if input.nvidia_image_model:
         text = m._toml_set(text, "nvidia_image_model", f'"{m._toml_escape(input.nvidia_image_model)}"')
+    if input.openrouter_api_key:
+        text = m._toml_set(text, "openrouter_api_key", f'"{m._toml_escape(input.openrouter_api_key)}"')
+    if openrouter_model:
+        text = m._toml_set(text, "openrouter_text_model", f'"{m._toml_escape(openrouter_model["id"])}"')
+        # Curation runs in the worker, which never reads the catalog: remember image support here.
+        text = m._toml_set(text, "openrouter_vision", '"true"' if openrouter_model["capabilities"].get("image") else '"false"')
     if input.llm_provider:
         text = m._toml_set(text, "cockpit_llm_provider", f'"{input.llm_provider}"')
-        if input.llm_provider == "nvidia":
-            # The Short's own script generator lives in Turbo, not here - point its "openai"
-            # provider slot at the NIM gateway too, so both scripts come from the same model.
-            nvidia_key = m._config_string(text, "nvidia_api_key")
-            if not nvidia_key:
-                raise HTTPException(status_code=409, detail="Configure a chave NVIDIA antes de trocar o provedor de IA.")
-            text = m._toml_set(text, "llm_provider", '"openai"')
-            text = m._toml_set(text, "openai_api_key", f'"{m._toml_escape(nvidia_key)}"')
-            text = m._toml_set(text, "openai_base_url", f'"{m.NVIDIA_BASE_URL}"')
-            text = m._toml_set(text, "openai_model_name", f'"{m._toml_escape(m._config_string(text, "nvidia_text_model") or m.NVIDIA_DEFAULT_TEXT_MODEL)}"')
-        else:
+        if input.llm_provider == "moonshot":
             text = m._toml_set(text, "llm_provider", '"moonshot"')
-    # Saving a different NVIDIA model used to update only the Gateway setting.  Keep
-    # Turbo's OpenAI-compatible slot in sync even when the provider was already NVIDIA.
-    if m._config_string(text, "cockpit_llm_provider") == "nvidia":
-        nvidia_key = m._config_string(text, "nvidia_api_key")
-        if not nvidia_key:
-            raise HTTPException(status_code=409, detail="Configure a chave NVIDIA antes de usar este provedor.")
+    # The Short's own script generator lives in Turbo, not here - point its OpenAI-compatible
+    # slot at the same provider and model, also when only the model or key changed.
+    compatible = {"nvidia": ("NVIDIA", "nvidia_api_key", m.NVIDIA_BASE_URL, "nvidia_text_model", m.NVIDIA_DEFAULT_TEXT_MODEL),
+                  "openrouter": ("OpenRouter", "openrouter_api_key", m.OPENROUTER_BASE_URL, "openrouter_text_model", m.OPENROUTER_DEFAULT_TEXT_MODEL)}
+    active = compatible.get(m._config_string(text, "cockpit_llm_provider"))
+    if active:
+        label, key_name, base_url, model_name, default_model = active
+        provider_key = m._config_string(text, key_name)
+        if not provider_key:
+            raise HTTPException(status_code=409, detail=f"Configure a chave {label} antes de usar este provedor.")
         text = m._toml_set(text, "llm_provider", '"openai"')
-        text = m._toml_set(text, "openai_api_key", f'"{m._toml_escape(nvidia_key)}"')
-        text = m._toml_set(text, "openai_base_url", f'"{m.NVIDIA_BASE_URL}"')
-        text = m._toml_set(text, "openai_model_name", f'"{m._toml_escape(m._config_string(text, "nvidia_text_model") or m.NVIDIA_DEFAULT_TEXT_MODEL)}"')
+        text = m._toml_set(text, "openai_api_key", f'"{m._toml_escape(provider_key)}"')
+        text = m._toml_set(text, "openai_base_url", f'"{base_url}"')
+        text = m._toml_set(text, "openai_model_name", f'"{m._toml_escape(m._config_string(text, model_name) or default_model)}"')
     if input.pexels_api_key:
         text = m._toml_set(text, "pexels_api_keys", f'["{m._toml_escape(input.pexels_api_key)}"]')
     if input.pixabay_api_key:

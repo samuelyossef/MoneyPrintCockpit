@@ -113,6 +113,46 @@ async def nvidia_model_catalog() -> dict[str, Any]:
     return {**value, "selected_model": selected, "selected_available": selected in available_ids}
 
 
+async def openrouter_model_catalog() -> dict[str, Any]:
+    """Asks OpenRouter on every call; returns every model that answers with text, so retired
+    models disappear at once. /models is public, so the list shows even before a key is saved."""
+    selected = m.config_value("openrouter_text_model") or m.OPENROUTER_DEFAULT_TEXT_MODEL
+    models: list[dict[str, Any]] = []
+    catalog_status = "unavailable"
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15)) as client:
+            response = await client.get(f"{m.OPENROUTER_BASE_URL}/models")
+        if response.status_code == 200:
+            for item in response.json().get("data", []):
+                if not isinstance(item, dict) or not item.get("id"):
+                    continue
+                architecture = item.get("architecture") or {}
+                if "text" not in (architecture.get("output_modalities") or ["text"]):
+                    continue
+                model_id = str(item["id"])
+                models.append({"id": model_id, "label": str(item.get("name") or model_id), "provider": model_id.split("/")[0],
+                               "description": str(item.get("description") or "")[:240],
+                               "capabilities": {"text": True, "image": "image" in (architecture.get("input_modalities") or [])},
+                               "available": True})
+            models.sort(key=lambda model: (model["id"] != m.OPENROUTER_DEFAULT_TEXT_MODEL, model["label"].lower()))
+            catalog_status = "available"
+    except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+        catalog_status = "unavailable"
+    value = {"models": models, "catalog_status": catalog_status, "checked_at": m.now()}
+    if catalog_status == "available":
+        m._openrouter_catalog_cache.clear()
+        m._openrouter_catalog_cache["value"] = value
+    return {**value, "selected_model": selected, "selected_available": any(model["id"] == selected for model in models)}
+
+
+def openrouter_model_or_422(model: str) -> dict[str, Any]:
+    """Accepts only a model OpenRouter listed on the last check; returns its catalog entry."""
+    listed = {item["id"]: item for item in m._openrouter_catalog_cache.get("value", {}).get("models", [])}
+    if not re.fullmatch(r"[A-Za-z0-9~][A-Za-z0-9._:/~-]{0,199}", model or "") or (listed and model not in listed):
+        raise HTTPException(status_code=422, detail="Escolha um dos modelos disponíveis no OpenRouter.")
+    return listed.get(model) or {"id": model, "capabilities": {}}
+
+
 def nvidia_chat_body(
     model: str,
     prompt: str,
@@ -171,6 +211,8 @@ def llm_config() -> tuple[str, str, str, str]:
     script, strategy, analytics) - independent of what Turbo itself uses for the Short's script."""
     if m.config_value("cockpit_llm_provider") == "nvidia":
         return "nvidia", m.NVIDIA_BASE_URL, m.config_value("nvidia_api_key"), m.config_value("nvidia_text_model") or m.NVIDIA_DEFAULT_TEXT_MODEL
+    if m.config_value("cockpit_llm_provider") == "openrouter":
+        return "openrouter", m.OPENROUTER_BASE_URL, m.config_value("openrouter_api_key"), m.config_value("openrouter_text_model") or m.OPENROUTER_DEFAULT_TEXT_MODEL
     key, base_url, model = m.moonshot_config()
     return "moonshot", base_url, key, model
 
@@ -193,7 +235,7 @@ async def llm_chat(
     fast_script: bool = False,
 ) -> str:
     provider, base_url, key, model = m.llm_config()
-    label = "Moonshot/Kimi" if provider == "moonshot" else "NVIDIA"
+    label = {"moonshot": "Moonshot/Kimi", "nvidia": "NVIDIA", "openrouter": "OpenRouter"}[provider]
     if not key:
         raise HTTPException(status_code=409, detail=f"Configure a chave {label} em Configurações.")
     body: dict[str, Any] = {"model": model, "messages": [{"role": "user", "content": prompt}]}

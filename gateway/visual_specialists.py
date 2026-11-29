@@ -235,6 +235,9 @@ def vision_model() -> tuple[str, str, str]:
         raise HTTPException(status_code=409, detail="Configure a chave do provedor de IA selecionado antes da curadoria visual.")
     if provider == "nvidia":
         capable = any(entry["id"] == model and entry["capabilities"].get("image") for entry in m.NVIDIA_MODELS)
+    elif provider == "openrouter":
+        # Saved with the model from OpenRouter's catalog; the default openrouter/auto accepts images.
+        capable = m.config_value("openrouter_vision") == "true" if m.config_value("openrouter_text_model") else True
     else:
         capable = "vision" in model.lower() or "kimi-k2.5" in model.lower()
     if not capable:

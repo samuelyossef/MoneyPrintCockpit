@@ -521,10 +521,11 @@
   let configOpen = false;
   async function fetchProviders() {
     try {
-      const [providers, nvidiaModels] = await Promise.all([
+      const [providers, nvidiaModels, openrouterModels] = await Promise.all([
         request("/settings/providers"), request("/settings/providers/nvidia/models"),
+        request("/settings/providers/openrouter/models").catch(() => null),
       ]);
-      if (window.CK) { window.CK.__providers = providers; window.CK.__nvidiaModels = nvidiaModels; }
+      if (window.CK) { window.CK.__providers = providers; window.CK.__nvidiaModels = nvidiaModels; window.CK.__openrouterModels = openrouterModels; }
     } catch (_) { /* Gateway offline: leave providers panel showing its last known state. */ }
     // Provider badges only live on Configurações; repainting any other view would wipe its form.
     if (window.CK && window.CK.__refresh && document.querySelector("#cfgBody")) window.CK.__refresh();
@@ -586,7 +587,7 @@
     const subtitle = body.querySelector("#cfgSubtitleEnabled"); if (subtitle && defaults.subtitle_enabled !== undefined) subtitle.checked = defaults.subtitle_enabled;
   }
 
-  const KEY_FIELDS = [["#cfgMoonshotKey", "moonshot_api_key", "moonshot"], ["#cfgNvidiaKey", "nvidia_api_key", "nvidia"], ["#cfgPexelsKey", "pexels_api_key", "pexels"], ["#cfgPixabayKey", "pixabay_api_key", "pixabay"], ["#cfgCoverrKey", "coverr_api_key", "coverr"], ["#cfgUploadPostKey", "upload_post_api_key", "upload_post"]];
+  const KEY_FIELDS = [["#cfgMoonshotKey", "moonshot_api_key", "moonshot"], ["#cfgNvidiaKey", "nvidia_api_key", "nvidia"], ["#cfgOpenrouterKey", "openrouter_api_key", "openrouter"], ["#cfgPexelsKey", "pexels_api_key", "pexels"], ["#cfgPixabayKey", "pixabay_api_key", "pixabay"], ["#cfgCoverrKey", "coverr_api_key", "coverr"], ["#cfgUploadPostKey", "upload_post_api_key", "upload_post"]];
   const lastValidation = {}; // selector -> {key, valid} for the value that was actually checked
 
   /* Validates against the real provider API on blur, as soon as the user fills the
@@ -682,6 +683,8 @@
         const moonshotModel = body.querySelector("#cfgMoonshotModel"); if (moonshotModel && moonshotModel.value) credentials.moonshot_model_name = moonshotModel.value;
         const nvidiaTextModel = body.querySelector("#cfgNvidiaTextModel");
         if (nvidiaTextModel && nvidiaTextModel.value !== ((window.CK.__providers && window.CK.__providers.nvidia_text_model) || "moonshotai/kimi-k3.1-pro")) credentials.nvidia_text_model = nvidiaTextModel.value;
+        const openrouterTextModel = body.querySelector("#cfgOpenrouterTextModel");
+        if (openrouterTextModel && openrouterTextModel.value && openrouterTextModel.value !== ((window.CK.__providers && window.CK.__providers.openrouter_text_model) || "openrouter/auto")) credentials.openrouter_text_model = openrouterTextModel.value;
         // A <select> always has a value, unlike the text fields above - only send it when it actually changed,
         // so saving unrelated settings doesn't needlessly re-trigger the "restart the container" notice.
         const providerSelect = body.querySelector("#cfgLlmProvider");

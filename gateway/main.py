@@ -155,7 +155,9 @@ async def health_status() -> dict[str, Any]:
 
 
 class ProviderCredentials(BaseModel):
-    llm_provider: Literal["moonshot", "nvidia"] | None = None
+    llm_provider: Literal["moonshot", "nvidia", "openrouter"] | None = None
+    openrouter_api_key: str | None = Field(default=None, max_length=500)
+    openrouter_text_model: str | None = Field(default=None, max_length=200)
     moonshot_api_key: str | None = Field(default=None, max_length=500)
     moonshot_model_name: str | None = Field(default=None, max_length=100)
     nvidia_api_key: str | None = Field(default=None, max_length=500)
@@ -170,7 +172,7 @@ class ProviderCredentials(BaseModel):
 
 
 class ProviderValidation(BaseModel):
-    provider: Literal["moonshot", "nvidia", "pexels", "pixabay", "coverr", "upload_post"]
+    provider: Literal["moonshot", "nvidia", "openrouter", "pexels", "pixabay", "coverr", "upload_post"]
     api_key: str = Field(min_length=1, max_length=500)
 
 
@@ -180,6 +182,9 @@ class NvidiaModelTest(BaseModel):
 
 MOONSHOT_ENDPOINTS = {"china": "https://api.moonshot.cn/v1", "global": "https://api.moonshot.ai/v1"}
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+# OpenRouter's own router: always listed, accepts images and picks a model per request.
+OPENROUTER_DEFAULT_TEXT_MODEL = "openrouter/auto"
 NVIDIA_DEFAULT_TEXT_MODEL = "moonshotai/kimi-k3.1-pro"
 NVIDIA_DEFAULT_VISION_MODEL = "moonshotai/kimi-k3.1-pro"
 NVIDIA_DEFAULT_IMAGE_MODEL = "black-forest-labs/flux.1-schnell"
@@ -216,6 +221,7 @@ NVIDIA_TASK_TOKEN_LIMITS = {"json": 2048, "outline": 4096, "script": 8192, "test
 FAST_LONG_SCRIPT_MAX_TOKENS = 4096
 FAST_LONG_SECTION_MAX_TOKENS = 1536
 _nvidia_catalog_cache: dict[str, Any] = {}
+_openrouter_catalog_cache: dict[str, Any] = {}
 
 
 # VideoParams fields from MoneyPrinterTurbo v1.3.7 app/models/schema.py that the
@@ -615,6 +621,8 @@ from gateway.services.settings import (  # noqa: F401
     detect_moonshot_region,
     nvidia_model_or_422,
     nvidia_model_catalog,
+    openrouter_model_catalog,
+    openrouter_model_or_422,
     nvidia_chat_body,
     _config_string,
     config_value,

@@ -1132,11 +1132,17 @@ window.CKV = (function () {
     const nvidiaCatalogNote = nvidiaCatalog.catalog_status === "available"
       ? (nvidiaCatalog.selected_available === false ? `O modelo salvo (${nvidiaSelected}) saiu da NVIDIA. Escolha outro e salve.` : "Catálogo NVIDIA atualizado.")
       : nvidiaCatalog.catalog_status === "unauthorized" ? "A NVIDIA recusou a chave configurada." : "Não foi possível consultar os modelos da NVIDIA agora.";
+    const openrouterCatalog = D.__openrouterModels || { models: [] };
+    const openrouterModels = openrouterCatalog.models || [];
+    const openrouterSelected = prov && prov.openrouter_text_model || "openrouter/auto";
+    const openrouterNote = openrouterCatalog.catalog_status !== "available" ? "Não foi possível consultar os modelos do OpenRouter agora."
+      : openrouterCatalog.selected_available === false ? `O modelo salvo (${openrouterSelected}) saiu do OpenRouter. Escolha outro e salve.`
+      : `${openrouterModels.length} modelos disponíveis agora. "· imagem" indica os que também servem para a curadoria visual.`;
     const panes = {
       ia: `
         <div class="dr-sec" style="margin-top:0">Provedor de IA</div>
         <div class="card-note" style="margin:6px 0 14px;font-family:inherit">Usado para roteiro, metadados, palavras-chave, estratégia e recomendações — inclusive o roteiro do Short, escrito pelo Turbo.</div>
-        ${field("Provedor de IA", prov && prov.llm_provider || "moonshot", { select: true, id: "cfgLlmProvider", opts: [["moonshot", "Kimi (Moonshot)"], ["nvidia", "NVIDIA"]] })}
+        ${field("Provedor de IA", prov && prov.llm_provider || "moonshot", { select: true, id: "cfgLlmProvider", opts: [["moonshot", "Kimi (Moonshot)"], ["nvidia", "NVIDIA"], ["openrouter", "OpenRouter"]] })}
         <div class="dr-sec" style="margin-top:20px">Kimi (Moonshot)</div>
         <div class="grid2">
           <div><label class="dr-sec" style="margin:0 0 7px">Chave Moonshot/Kimi ${prov ? tag(!!prov.moonshot, prov.moonshot ? "Configurada" : "Não configurada") : ""}</label>
@@ -1159,6 +1165,16 @@ window.CKV = (function () {
             <div class="card-note" id="cfgNvidiaCatalogStatus" style="margin-top:4px;font-family:inherit">${esc(nvidiaCatalogNote)}</div>
             <button class="btn sm" id="cfgNvidiaTestBtn" type="button" style="margin-top:9px">Testar modelo</button>
             <div class="card-note" id="cfgNvidiaTestStatus" style="margin-top:6px;min-height:16px"></div></div>
+        </div>
+        <div class="dr-sec" style="margin-top:20px">OpenRouter</div>
+        <div class="grid2">
+          <div><label class="dr-sec" style="margin:0 0 7px">Chave OpenRouter ${prov ? tag(!!prov.openrouter, prov.openrouter ? "Configurada" : "Não configurada") : ""}</label>
+            <input class="np-input" id="cfgOpenrouterKey" style="width:100%" type="password" placeholder="${prov && prov.openrouter ? "•••••••• (deixe em branco para manter)" : "sk-or-..."}" autocomplete="off" />
+            <div class="card-note" style="margin-top:6px"><a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">Obter chave do OpenRouter ↗</a></div>
+            <div class="card-note" id="cfgOpenrouterKeyStatus" style="margin-top:5px;min-height:14px"></div></div>
+          <div><label class="dr-sec" style="margin:0 0 7px" for="cfgOpenrouterTextModel">Modelo</label>
+            <select class="set-select" id="cfgOpenrouterTextModel" style="width:100%">${openrouterModels.map(model => `<option value="${esc(model.id)}" ${model.id === openrouterSelected ? "selected" : ""}>${esc(model.label)}${model.capabilities && model.capabilities.image ? " · imagem" : ""}</option>`).join("")}</select>
+            <div class="card-note" style="margin-top:6px;font-family:inherit">${esc(openrouterNote)}</div></div>
         </div>
         <div class="card-note" style="margin-top:10px;font-family:inherit">Salvar aplica o modelo imediatamente ao Gateway. O roteiro do Short no Turbo exige reinício após salvar: <code>docker compose restart moneyprinterturbo</code>.</div>`,
       video: `

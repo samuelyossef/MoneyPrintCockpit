@@ -165,6 +165,17 @@ docker compose logs growth-worker growth-outbox --tail 100
 docker compose exec -T redis redis-cli XLEN growth:events
 ```
 
+## Provedores de IA
+
+Em Configurações, "Provedor de IA" escolhe quem escreve roteiros, metadados e estratégia e julga as imagens da curadoria. As opções são Kimi (Moonshot), NVIDIA e OpenRouter. O roteiro do Short no Turbo usa o mesmo provedor e o mesmo modelo; reinicie o Turbo depois de trocar.
+
+As listas de modelos da NVIDIA e do OpenRouter vêm da API de cada provedor toda vez que Configurações abre. Só aparecem os modelos oferecidos naquele momento. Se o modelo salvo for retirado, a tela avisa para escolher outro.
+
+No OpenRouter:
+- A chave é conferida em `GET /api/v1/key`, que não gasta créditos.
+- O padrão é `openrouter/auto`, o roteador do próprio OpenRouter.
+- A lista mostra só modelos que respondem com texto. "· imagem" marca os que aceitam imagem. A curadoria visual exige um desses.
+
 ## Assistente
 
 O chat responde em linguagem natural com o provedor de linguagem já configurado no cockpit. Ele consulta canais e trabalhos, calcula metas YPP, pontua oportunidades, inicia um plano durável, gera um roteiro de Short ou coloca um vídeo na fila. Pedido incompleto vira pergunta de esclarecimento. A conversa não publica nem aprova conteúdo.

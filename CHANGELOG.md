@@ -4,6 +4,9 @@ Mudanças relevantes do MoneyPrinter Cockpit são registradas aqui por versão. 
 
 ## [Unreleased]
 
+- Adiciona o OpenRouter como provedor de IA. Inclui chave validada em `/key` sem gastar créditos e lista de modelos ao vivo, só com modelos que respondem em texto. Gateway, roteiro do Short no Turbo e curadoria visual passam a usar o mesmo modelo. O padrão é `openrouter/auto`.
+- As listas de modelos da NVIDIA são consultadas toda vez que Configurações abre e mostram só os modelos oferecidos no momento. O padrão NVIDIA passa a ser `moonshotai/kimi-k3.1-pro`, porque o `kimi-k3` foi retirado.
+
 - Segurança: o gateway deixa de servir a pasta inteira do projeto como arquivos estáticos. Agora só `/`, `/index.html`, `/Cockpit.html`, `/Login.html` e `/shared/` são servidos. Fora do Docker, isso impede ler `runtime/` (chaves e admin), `.env` e o código-fonte. O `server.js` passa a escutar só em `127.0.0.1`.
 - Modo nativo sem Docker: `iniciar-nativo.ps1` sobe gateway, worker, operador e MoneyPrinterTurbo (tag `v1.3.7`) como processos locais, sem Redis e sem o Growth OS. O `setup.ps1 -Native` prepara o `runtime/` sem exigir o Docker. Novas variáveis: `CURATED_MATERIALS_DIR` (pasta dos materiais curados) e `MPT_ROOT` (raiz do Turbo para o acelerador).
 - O caminho dos materiais curados enviado ao Turbo passa a ser relativo (`curated/<item>/<arquivo>`) e funciona no Docker e no nativo.
