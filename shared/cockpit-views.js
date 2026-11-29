@@ -150,7 +150,7 @@ window.CKV = (function () {
     // #t=0.5 makes the browser paint an actual frame instead of a black box.
     return small
       ? `<video src="${src}#t=0.5" preload="metadata" muted playsinline style="width:44px;height:44px;object-fit:cover;border-radius:6px;display:block;background:#000"></video>`
-      : `<video src="${src}#t=0.5" preload="metadata" muted playsinline controls style="width:100%;height:100%;object-fit:cover;display:block;background:#000"></video>`;
+      : `<video src="${src}#t=0.5" preload="metadata" playsinline controls style="width:100%;height:100%;object-fit:cover;display:block;background:#000"></video>`;
   };
   const videoMenu = (v, kind, i) => {
     const download = videoUrl(v, "download");

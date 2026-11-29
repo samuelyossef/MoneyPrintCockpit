@@ -4,6 +4,8 @@ Mudanças relevantes do MoneyPrinter Cockpit são registradas aqui por versão. 
 
 ## [Unreleased]
 
+- O player da tela de Vídeos deixa de abrir mudo. O vídeo final sempre teve a narração, mas o atributo `muted` fazia parecer que saía sem voz. A miniatura pequena continua muda.
+
 - Primeiro vídeo completo pelo chat com a nova curadoria; correções encontradas no caminho:
   - A medição de vídeos usa só o `ffmpeg`, porque o `ffprobe` não é mais necessário no gateway.
   - O juiz de Visão no OpenRouter pede raciocínio curto e tem folga de tokens, como o Texto.
