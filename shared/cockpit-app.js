@@ -28,7 +28,6 @@
     criar:     { title: "Criar", sub: "Escolha um canal e o formato do vídeo", render: F.criar },
     producoes: { title: "Produções", sub: "Trabalhos, revisões, biblioteca e publicação", render: F.producoes },
     clientes:  { title: "Canais", sub: "Contas, perfis e automação", render: F.canais },
-    crescimento: { title: "Crescimento", sub: "Estratégia e planejamento", render: F.crescimento },
     resultados: { title: "Resultados", sub: "Métricas dos canais e vídeos publicados", render: F.resultados },
     logs:      { title: "Logs e traces", sub: "Fluxo de eventos, erros e latência por requisição", render: V.logs },
     notificacoes: { title: "Notificações", sub: "Alertas de geração, provedores e sistema", render: V.notificacoes },
@@ -48,7 +47,6 @@
         { v: "criar", label: "Criar", icon: "spark" },
         { v: "producoes", label: "Produções", icon: "yt", get count() { return D.PENDING_JOBS && D.PENDING_JOBS.length ? String(D.PENDING_JOBS.length) : ""; } },
         { v: "clientes", label: "Canais", icon: "building", get count() { return D.CHANNELS.length ? String(D.CHANNELS.length) : ""; } },
-        { v: "crescimento", label: "Crescimento", icon: "activity" },
         { v: "resultados", label: "Resultados", icon: "activity" },
       ]},
     ],
@@ -82,7 +80,7 @@
   const save = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} };
   const scope = () => ({ org: S.org, period: S.period, env: S.env, cfgTab: S.cfgTab, productionFormat: S.productionFormat, productionTab: S.productionTab });
   const legacyAssistant = S.view === "assistant";
-  const legacyViews = { jobsWorkers: "producoes", agentes: "crescimento", growth: "crescimento", custos: "resultados", assistant: "overview" };
+  const legacyViews = { jobsWorkers: "producoes", agentes: "clientes", growth: "clientes", custos: "resultados", assistant: "overview", crescimento: "clientes" };
   if (legacyViews[S.view]) { S.view = legacyViews[S.view]; save(); }
 
   document.documentElement.setAttribute("data-theme", S.theme);

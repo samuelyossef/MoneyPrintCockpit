@@ -42,13 +42,9 @@ window.CockpitFlow = (function () {
     return `${V.canais(scope)}<div class="dr-sec" style="margin:24px 0 12px">Automação por canal</div>${V.agentes(["agendamento", "operador"])}`;
   }
 
-  function crescimento(scope) {
-    return `${V.agentes(["estrategia"])}<div class="dr-sec" style="margin:24px 0 12px">Growth OS</div>${V.growth(scope)}`;
-  }
-
   function resultados(scope) {
     return `${V.custosIA(scope)}<div class="dr-sec" style="margin:24px 0 12px">Análise dos vídeos publicados</div>${V.agentes(["analytics"])}`;
   }
 
-  return { criar, producoes, canais, crescimento, resultados };
+  return { criar, producoes, canais, resultados };
 }());
