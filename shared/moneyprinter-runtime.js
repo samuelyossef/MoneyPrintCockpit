@@ -5,7 +5,6 @@
   let activeJob = null;
   let stream = null;
   let csrfToken = sessionStorage.getItem("cockpit-csrf") || "";
-  let loginDisabled = false;
   let assistantMessages = [];
 
   async function request(path, options = {}) {
@@ -15,10 +14,6 @@
     const response = await fetch(API + path, { credentials: "same-origin", ...options, headers });
     if (response.status === 204) return null;
     const body = await response.json().catch(() => ({}));
-    if (response.status === 401 && path !== "/auth/session" && !loginDisabled) {
-      sessionStorage.removeItem("cockpit-csrf");
-      window.location.replace("/Login.html");
-    }
     if (!response.ok) throw new Error(body.detail || "Não foi possível concluir a operação.");
     return body;
   }
@@ -29,11 +24,6 @@
     const response = await fetch(API + "/scripts/long/stream", {
       method: "POST", credentials: "same-origin", headers, body: JSON.stringify(payload),
     });
-    if (response.status === 401 && !loginDisabled) {
-      sessionStorage.removeItem("cockpit-csrf");
-      window.location.replace("/Login.html");
-      throw new Error("Sua sessão expirou.");
-    }
     if (!response.ok || !response.body) {
       const body = await response.json().catch(() => ({}));
       throw new Error(body.detail || "Não foi possível iniciar o roteiro.");
@@ -67,21 +57,12 @@
     return completed;
   }
 
-  async function establishSession() {
-    const session = await request("/auth/session");
-    loginDisabled = !!session.login_disabled;
-    csrfToken = session.csrf_token || "";
+  async function establishRuntime() {
+    const runtime = await request("/runtime/bootstrap");
+    csrfToken = runtime.csrf_token || "";
     sessionStorage.setItem("cockpit-csrf", csrfToken);
-    window.CK && (window.CK.__admin = session);
-    return session;
-  }
-
-  async function logout() {
-    if (loginDisabled) return;
-    await request("/auth/logout", { method: "POST" });
-    csrfToken = "";
-    sessionStorage.removeItem("cockpit-csrf");
-    window.location.replace("/Login.html");
+    window.CK && (window.CK.__runtime = runtime);
+    return runtime;
   }
 
   function value(body, selector, fallback) {
@@ -520,10 +501,16 @@
 
   async function fetchProviders() {
     try {
-      const [providers, nvidiaModels] = await Promise.all([
-        request("/settings/providers"), request("/settings/providers/nvidia/models"),
+      const [providers, nvidiaModels, moonshotModels] = await Promise.all([
+        request("/settings/providers"),
+        request("/settings/providers/nvidia/models"),
+        request("/settings/providers/moonshot/models").catch(() => ({ models: [], catalog_status: "unavailable" })),
       ]);
-      if (window.CK) { window.CK.__providers = providers; window.CK.__nvidiaModels = nvidiaModels; }
+      if (window.CK) {
+        window.CK.__providers = providers;
+        window.CK.__nvidiaModels = nvidiaModels;
+        window.CK.__moonshotModels = moonshotModels;
+      }
     } catch (_) { /* Gateway offline: leave providers panel showing its last known state. */ }
     // Provider badges only live on Configurações; repainting any other view would wipe its form.
     if (window.CK && window.CK.__refresh && document.querySelector("#cfgBody")) window.CK.__refresh();
@@ -673,7 +660,10 @@
           if (checked && checked.key === el.value && checked.valid === false) rejected.push(selector);
         });
         const uploadUser = body.querySelector("#cfgUploadPostUser"); if (uploadUser && uploadUser.value) credentials.upload_post_username = uploadUser.value;
-        const moonshotModel = body.querySelector("#cfgMoonshotModel"); if (moonshotModel && moonshotModel.value) credentials.moonshot_model_name = moonshotModel.value;
+        const moonshotModel = body.querySelector("#cfgMoonshotModel");
+        if (moonshotModel && moonshotModel.value && moonshotModel.value !== ((window.CK.__providers && window.CK.__providers.moonshot_model) || "")) {
+          credentials.moonshot_model_name = moonshotModel.value;
+        }
         const nvidiaTextModel = body.querySelector("#cfgNvidiaTextModel");
         if (nvidiaTextModel && nvidiaTextModel.value !== ((window.CK.__providers && window.CK.__providers.nvidia_text_model) || "moonshotai/kimi-k3")) credentials.nvidia_text_model = nvidiaTextModel.value;
         // A <select> always has a value, unlike the text fields above - only send it when it actually changed,
@@ -692,6 +682,7 @@
               const el = body.querySelector(selector); if (el) el.value = "";
               const status = body.querySelector(`${selector}Status`); if (status) status.textContent = "";
             });
+            await fetchProviders();
             notify(window.CK.__providers.turbo_pending_restart
               ? "Configurações salvas. Reinicie o container moneyprinterturbo para aplicar o modelo aos Shorts."
               : "Configurações salvas.");
@@ -1830,5 +1821,5 @@
     generator.querySelector("#genBatchResults")?.scrollIntoView({ block: "nearest" });
   }
   window.CK.__openJob = jobId => openJob(jobId).catch(error => { if (lastNotify) lastNotify(error.message); });
-  window.MoneyPrinterRuntime = { request, establishSession, logout, syncNotifications, bindGenerator, deleteJob, retryJob, stopJob, bindConfigSettings, bindYoutubeLibraryPublish, connectChannel, channelAction, saveChannel, selectCreateChannel, bindAgents, bindAssistantChat, bindGrowth, bindAnalytics, bindJobsWorkers, bindLogs };
+  window.MoneyPrinterRuntime = { request, establishRuntime, syncNotifications, bindGenerator, deleteJob, retryJob, stopJob, bindConfigSettings, bindYoutubeLibraryPublish, connectChannel, channelAction, saveChannel, selectCreateChannel, bindAgents, bindAssistantChat, bindGrowth, bindAnalytics, bindJobsWorkers, bindLogs };
 }());

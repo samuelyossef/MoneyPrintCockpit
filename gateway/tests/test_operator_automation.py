@@ -18,7 +18,6 @@ class OperatorAutomationTests(unittest.TestCase):
         self.main = main
         main.DATA_DIR = Path(self.temporary.name)
         main.DATABASE = main.DATA_DIR / "cockpit.sqlite3"
-        main.ADMIN_FILE = main.DATA_DIR / "secrets" / "admin.json"
         main.initialize_database()
         with main.database() as db:
             db.execute(

@@ -28,7 +28,6 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
-from gateway.auth_crypto import admin_session_version, password_hash as password_hash, session_token_hash, verify_password
 from gateway.auto_generation import router as auto_generation_router
 from gateway.growth.api import router as growth_router
 from gateway.growth.api import store as growth_store
@@ -46,12 +45,6 @@ except OSError:
 DATABASE = DATA_DIR / "cockpit.sqlite3"
 TURBO_BASE_URL = os.getenv("TURBO_BASE_URL", "http://127.0.0.1:8080").rstrip("/")
 KEY_FILE = os.getenv("MPT_API_KEY_FILE", "")
-ADMIN_FILE = Path(os.getenv("COCKPIT_ADMIN_FILE", str(DATA_DIR / "secrets" / "admin.json")))
-LOGIN_DISABLED = os.getenv("COCKPIT_DISABLE_LOGIN", "0") == "1"
-_OPEN_SESSION_CSRF = "login-disabled"
-SESSION_HOURS = 12
-LOGIN_ATTEMPTS = 5
-LOGIN_WINDOW_MINUTES = 15
 SHORT_STALE_MINUTES = int(os.getenv("SHORT_STALE_MINUTES", "45"))
 LONG_STALE_MINUTES = int(os.getenv("LONG_STALE_MINUTES", "180"))
 QUEUE_STALE_MINUTES = int(os.getenv("QUEUE_STALE_MINUTES", "360"))
@@ -102,11 +95,6 @@ class JobCreate(BaseModel):
 
 class SettingsPatch(BaseModel):
     value: dict[str, Any]
-
-
-class LoginInput(BaseModel):
-    email: str = Field(min_length=3, max_length=320)
-    password: str = Field(min_length=1, max_length=1024)
 
 
 @asynccontextmanager
@@ -180,7 +168,7 @@ NVIDIA_DEFAULT_VISION_MODEL = "google/diffusiongemma-26b-a4b-it"
 NVIDIA_DEFAULT_IMAGE_MODEL = "black-forest-labs/flux.1-schnell"
 NVIDIA_GENAI_BASE_URL = "https://ai.api.nvidia.com/v1/genai"
 NVIDIA_CATALOG_CACHE_SECONDS = 600
-NVIDIA_PROBE_TIMEOUT_SECONDS = 30
+NVIDIA_PROBE_TIMEOUT_SECONDS = 90
 # Long-form scripts issue several sequential completions.  Kimi K3 may spend
 # substantial time reasoning before returning a section, so the ordinary 180s
 # read limit produced a false "service unavailable" while the provider was
@@ -188,9 +176,9 @@ NVIDIA_PROBE_TIMEOUT_SECONDS = 30
 # promptly and no provider/model fallback is performed.
 NVIDIA_GENERATION_READ_TIMEOUT_SECONDS = 300
 
-# The Cockpit deliberately exposes a small, tested set instead of NVIDIA's full
-# heterogeneous catalog.  Some catalog entries are embedding, image, or base
-# models and would fail in the text-generation flows that call /chat/completions.
+# Curated metadata overlay for well-known NIM chat models.  The live
+# /v1/models catalog is the source of truth for what the UI lists and routes;
+# unknown ids still get a generic chat/completions body.
 NVIDIA_MODELS: tuple[dict[str, Any], ...] = (
     {"id": "moonshotai/kimi-k3", "label": "Kimi K3", "provider": "Moonshot AI",
      "description": "Raciocínio avançado e contexto longo.", "capabilities": {"text": True, "image": True, "reasoning": True, "streaming": True}},
@@ -309,7 +297,7 @@ LANGUAGE_PATTERN = r"[a-z]{2,3}(-[A-Za-z0-9]{2,8})*"
 UPLOAD_POST_BASE = "https://api.upload-post.com"
 PLATFORM_LABELS = {"youtube": "YouTube Studio", "tiktok": "TikTok"}
 # ponytail: in-memory OAuth state; a Gateway restart mid-consent just means clicking "Conectar" again.
-oauth_flows: dict[str, tuple[Any, dict[str, Any], str]] = {}
+oauth_flows: dict[str, tuple[Any, dict[str, Any]]] = {}
 
 
 class PublishRejected(Exception):
@@ -436,17 +424,11 @@ async def no_cache_for_static_app(request: Request, call_next):
     started = time.perf_counter()
     try:
         path = request.url.path
-        exempt = {"/api/health", "/api/health/live", "/api/health/ready", "/api/version", "/api/auth/login", "/favicon.ico"}
         protected = path.startswith("/api/") or path == "/docs" or path == "/openapi.json"
-        session = None
-        if protected and path not in exempt:
-            session = session_from_request(request)
-            if not session:
-                return JSONResponse({"detail": "Autenticação necessária."}, status_code=401)
-            if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
-                supplied = request.headers.get("X-CSRF-Token", "")
-                if not secrets.compare_digest(supplied, session["csrf_token"]):
-                    return JSONResponse({"detail": "Token CSRF inválido."}, status_code=403)
+        if protected and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            supplied = request.headers.get("X-CSRF-Token", "")
+            if not supplied or not secrets.compare_digest(supplied, csrf_token()):
+                return JSONResponse({"detail": "Token CSRF inválido."}, status_code=403)
         response = await call_next(request)
     except Exception as exc:
         duration_ms = round((time.perf_counter() - started) * 1000, 1)
@@ -488,10 +470,9 @@ def root() -> FileResponse:
 
 
 @app.get("/Login.html", include_in_schema=False)
-def login_page() -> Response:
-    if LOGIN_DISABLED:
-        return RedirectResponse("/", status_code=302)
-    return FileResponse(STATIC_ROOT / "Login.html")
+def legacy_login_page() -> Response:
+    """Redirect old bookmarks to the cockpit; local login no longer exists."""
+    return RedirectResponse("/", status_code=302)
 
 
 @app.get("/.image-slots.state.json")
@@ -511,9 +492,9 @@ def favicon() -> Response:
 
 
 # HTTP routes live in gateway/routers; shared services and app assembly stay here.
-from gateway.routers import agents, assistant, auth, channels, jobs, projects, scripts, settings, system
+from gateway.routers import agents, assistant, channels, jobs, projects, runtime, scripts, settings, system
 app.include_router(system.router)
-app.include_router(auth.router)
+app.include_router(runtime.router)
 app.include_router(projects.router)
 app.include_router(settings.router)
 app.include_router(jobs.router)
@@ -524,9 +505,9 @@ app.include_router(agents.router)
 
 # Backwards-compatible facade: route handlers stay reachable as gateway.main.<name>.
 from gateway.routers.system import app_version, health, health_live, list_notifications, list_observability_events, read_all_notifications, read_notification, system_status
-from gateway.routers.auth import auth_session, login, logout
+from gateway.routers.runtime import runtime_bootstrap
 from gateway.routers.projects import create_project, delete_project, get_project, list_projects, patch_project
-from gateway.routers.settings import generation_defaults, list_nvidia_models, provider_readiness, put_generation_defaults, test_nvidia_model, update_providers, validate_provider_key
+from gateway.routers.settings import generation_defaults, list_moonshot_models, list_nvidia_models, provider_readiness, put_generation_defaults, test_nvidia_model, update_providers, validate_provider_key
 from gateway.routers.jobs import approve_job, artifact_proxy, cancel_job, cancel_schedule, create_job, create_thumbnail, delete_job, derive_shorts, generate_metadata, get_job, get_thumbnail, job_events, list_jobs, publish_job, put_metadata, review_job, retry_job
 from gateway.routers.assistant import assistant_chat
 from gateway.routers.scripts import long_script, long_script_stream, script_proposal, script_reference, script_terms, short_script
@@ -549,12 +530,7 @@ from gateway.services.db import (  # noqa: F401
     initialize_database,
     _initialize_database_locked,
 )
-from gateway.services.auth import (  # noqa: F401
-    configured_admin,
-    open_session,
-    session_from_request,
-    login_is_limited,
-)
+from gateway.services.runtime import csrf_token  # noqa: F401
 from gateway.services.observability import (  # noqa: F401
     notify,
     observability_service,
@@ -607,6 +583,7 @@ from gateway.services.settings import (  # noqa: F401
     detect_moonshot_region,
     nvidia_model_or_422,
     nvidia_model_catalog,
+    moonshot_model_catalog,
     nvidia_chat_body,
     _config_string,
     config_value,

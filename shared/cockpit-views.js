@@ -1130,15 +1130,22 @@ window.CKV = (function () {
       { id: "nvidia/nemotron-3.5-lightning-30b-a3b", label: "Nemotron 3.5 Lightning", provider: "NVIDIA", description: "Modelo rápido para tarefas agentivas com thinking.", capabilities: { text: true, image: false, reasoning: true, streaming: true }, available: null },
       { id: "meta/muse-glimmer-30b", label: "Muse Glimmer 30B", provider: "Meta", description: "Raciocínio multimodal com ferramentas nativas.", capabilities: { text: true, image: true, reasoning: true, streaming: true }, available: null },
     ] };
+    const moonshotCatalog = D.__moonshotModels || { models: [] };
     const nvidiaModels = nvidiaCatalog.models || [];
+    const moonshotModels = moonshotCatalog.models || [];
     const nvidiaSelected = prov && prov.nvidia_text_model || "moonshotai/kimi-k3";
+    const moonshotSelected = (prov && prov.moonshot_model) || (moonshotCatalog.selected_model) || "";
     const selectedNvidia = nvidiaModels.find(model => model.id === nvidiaSelected) || nvidiaModels[0];
     const nvidiaCapabilities = selectedNvidia ? ["Texto", selectedNvidia.capabilities && selectedNvidia.capabilities.image ? "Imagem" : "", selectedNvidia.capabilities && selectedNvidia.capabilities.reasoning ? "Raciocínio" : "", selectedNvidia.capabilities && selectedNvidia.capabilities.streaming ? "Streaming" : ""].filter(Boolean).join(" · ") : "";
-    const nvidiaCatalogNote = nvidiaCatalog.catalog_status === "available" ? "Catálogo NVIDIA atualizado." : nvidiaCatalog.catalog_status === "unauthorized" ? "A NVIDIA recusou a chave configurada." : nvidiaCatalog.catalog_status === "not_configured" ? "Configure a chave NVIDIA para consultar a disponibilidade." : "Disponibilidade não pôde ser consultada agora.";
+    const nvidiaCatalogNote = nvidiaCatalog.catalog_status === "available" ? `Catálogo NVIDIA: ${nvidiaModels.length} modelo(s) do provedor.` : nvidiaCatalog.catalog_status === "unauthorized" ? "A NVIDIA recusou a chave configurada." : nvidiaCatalog.catalog_status === "not_configured" ? "Configure a chave NVIDIA para listar os modelos disponíveis." : "Disponibilidade não pôde ser consultada agora — lista curada local.";
+    const moonshotCatalogNote = moonshotCatalog.catalog_status === "available" ? `Catálogo Moonshot: ${moonshotModels.length} modelo(s) da conta.` : moonshotCatalog.catalog_status === "unauthorized" ? "O Moonshot recusou a chave configurada." : moonshotCatalog.catalog_status === "not_configured" ? "Configure a chave Moonshot para listar os modelos." : "Lista do provedor indisponível — digite o id do modelo.";
+    const moonshotModelField = moonshotModels.length
+      ? `<select class="set-select" id="cfgMoonshotModel" style="width:100%">${moonshotModels.map(model => `<option value="${esc(model.id)}" ${model.id === moonshotSelected ? "selected" : ""}>${esc(model.label || model.id)}</option>`).join("")}</select>`
+      : `<input class="np-input" id="cfgMoonshotModel" style="width:100%" value="${esc(moonshotSelected)}" placeholder="kimi-k3 (padrão)" autocomplete="off" />`;
     const panes = {
       ia: `
         <div class="dr-sec" style="margin-top:0">Provedor de IA</div>
-        <div class="card-note" style="margin:6px 0 14px;font-family:inherit">Usado para roteiro, metadados, palavras-chave, estratégia e recomendações — inclusive o roteiro do Short, escrito pelo Turbo.</div>
+        <div class="card-note" style="margin:6px 0 14px;font-family:inherit">Usado para roteiro, metadados, palavras-chave, estratégia e recomendações — inclusive o roteiro do Short, escrito pelo Turbo. Com a chave salva, o Cockpit lista e roteia todos os modelos que o provedor devolve em /v1/models.</div>
         ${field("Provedor de IA", prov && prov.llm_provider || "moonshot", { select: true, id: "cfgLlmProvider", opts: [["moonshot", "Kimi (Moonshot)"], ["nvidia", "NVIDIA"]] })}
         <div class="dr-sec" style="margin-top:20px">Kimi (Moonshot)</div>
         <div class="grid2">
@@ -1147,8 +1154,8 @@ window.CKV = (function () {
             <div class="card-note" style="margin-top:6px"><a href="https://platform.kimi.ai/" target="_blank" rel="noopener noreferrer">Obter chave da API Kimi (Moonshot) ↗</a></div>
             <div class="card-note" id="cfgMoonshotKeyStatus" style="margin-top:5px;min-height:14px"></div></div>
           <div><label class="dr-sec" style="margin:0 0 7px">Modelo Moonshot/Kimi</label>
-            <input class="np-input" id="cfgMoonshotModel" style="width:100%" value="${esc(prov && prov.moonshot_model || "")}" placeholder="kimi-k3 (padrão)" autocomplete="off" />
-            <div class="card-note" style="margin-top:6px;font-family:inherit">Ex.: kimi-k3, kimi-k2.6 — a lista exata depende do plano da sua conta.</div></div>
+            ${moonshotModelField}
+            <div class="card-note" style="margin-top:6px;font-family:inherit">${esc(moonshotCatalogNote)}</div></div>
         </div>
         <div class="dr-sec" style="margin-top:20px">NVIDIA</div>
         <div class="grid2">
@@ -1157,7 +1164,7 @@ window.CKV = (function () {
             <div class="card-note" style="margin-top:6px"><a href="https://build.nvidia.com/explore" target="_blank" rel="noopener noreferrer">Obter chave da API NVIDIA ↗</a></div>
             <div class="card-note" id="cfgNvidiaKeyStatus" style="margin-top:5px;min-height:14px"></div></div>
           <div><label class="dr-sec" style="margin:0 0 7px">Modelo de texto</label>
-            <select class="set-select" id="cfgNvidiaTextModel" style="width:100%">${nvidiaModels.map(model => `<option value="${esc(model.id)}" ${model.id === nvidiaSelected ? "selected" : ""} ${model.available === false && model.id !== nvidiaSelected ? "disabled" : ""}>${esc(model.label)} — ${esc(model.provider)}${model.available === false ? " (indisponível)" : ""}</option>`).join("")}</select>
+            <select class="set-select" id="cfgNvidiaTextModel" style="width:100%">${nvidiaModels.map(model => `<option value="${esc(model.id)}" ${model.id === nvidiaSelected ? "selected" : ""}>${esc(model.label)} — ${esc(model.provider)}${model.available === false ? " (indisponível)" : ""}</option>`).join("")}</select>
             <div class="card-note" id="cfgNvidiaModelInfo" style="margin-top:6px;font-family:inherit">${esc(selectedNvidia && selectedNvidia.description || "")}${nvidiaCapabilities ? ` ${esc(nvidiaCapabilities)}.` : ""}</div>
             <div class="card-note" id="cfgNvidiaCatalogStatus" style="margin-top:4px;font-family:inherit">${esc(nvidiaCatalogNote)}</div>
             <button class="btn sm" id="cfgNvidiaTestBtn" type="button" style="margin-top:9px">Testar modelo</button>

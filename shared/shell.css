@@ -132,13 +132,6 @@ a { color: inherit; text-decoration: none; }
 }
 .sb-foot .who { font-size: 13px; line-height: 1.15; }
 .sb-foot .plan { font-size: 11px; color: var(--muted); font-family: var(--font-mono); }
-.sb-logout {
-  appearance: none; border: 0; border-radius: 6px; background: transparent; color: var(--muted);
-  display: inline-flex; align-items: center; gap: 5px; padding: 6px; font: inherit; font-size: 12px;
-  cursor: pointer; flex: 0 0 auto;
-}
-.sb-logout:hover, .sb-logout:focus-visible { color: var(--ink); background: var(--hover); outline: none; }
-.sb-logout svg { width: 15px; height: 15px; }
 
 /* ─── Main ───────────────────────────────────────── */
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }

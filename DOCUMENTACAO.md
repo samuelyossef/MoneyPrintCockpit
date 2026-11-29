@@ -2,7 +2,7 @@
 
 Documentação da aplicação local que gera, revisa e publica vídeos pelo MoneyPrinterTurbo. Versão 1.2.0.
 
-Esta é a documentação do produto em execução. O modo `npm run static` abre só o protótipo visual: não autentica, não chama a API e não gera vídeo.
+Esta é a documentação do produto em execução. O modo `npm run static` abre só o protótipo visual: não chama a API e não gera vídeo.
 
 ## O que a aplicação faz
 
@@ -13,7 +13,7 @@ O cockpit é uma interface local para o trabalho diário de canais de YouTube e 
 - conectar canais e autorizar, por canal do YouTube, uma grade de publicação automática;
 - consultar crescimento (metas YPP, oportunidade e planejamento) e resultados dos canais.
 
-Há um administrador local. Não há cadastro público, organizações, planos, faturas nem painel de assinantes.
+O cockpit é uma aplicação local sem autenticação de usuário. Não há login, cadastro público, organizações, planos, faturas nem painel de assinantes.
 
 ## Como subir
 
@@ -24,11 +24,11 @@ Pré-requisitos: Docker Desktop em execução e PowerShell.
 docker compose up -d --build --wait
 ```
 
-`setup.ps1` cria `runtime/secrets/admin.json`, `runtime/secrets/mpt_api_key.txt` e `runtime/moneyprinter/config.toml`. Chaves de Moonshot/Kimi, Pexels e Upload-Post podem ficar em branco e ser preenchidas depois. Os valores de exemplo estão em `.env.example`. Não coloque segredos no navegador nem no repositório.
+`setup.ps1` cria `runtime/secrets/mpt_api_key.txt` e `runtime/moneyprinter/config.toml`. Chaves de Moonshot/Kimi, Pexels e Upload-Post podem ficar em branco e ser preenchidas depois. Os valores de exemplo estão em `.env.example`. Não coloque segredos no navegador nem no repositório.
 
 O setup também grava em `.env` senhas locais aleatórias para o PostgreSQL e o armazenamento S3 do Growth OS (o arquivo fica fora do versionamento e é lido automaticamente pelo Docker Compose; valores já presentes são preservados). Se o volume do PostgreSQL já existir de uma instalação anterior, a senha nova é aplicada em serviço com `ALTER USER`, sem recriar o volume e sem perder dados; serviços em execução são recriados para enxergar a senha nova. Para trocar a senha manualmente a qualquer momento, rode `.\setup.ps1 -RotateGrowthPassword`.
 
-Abra [http://127.0.0.1:3000/Login.html](http://127.0.0.1:3000/Login.html).
+Abra [http://127.0.0.1:3000/](http://127.0.0.1:3000/). O cockpit abre diretamente, sem tela de login.
 
 | Comando | Efeito |
 | --- | --- |
@@ -58,21 +58,21 @@ O Growth OS usa RustFS 1.0.4 como armazenamento S3 compatível em volume persist
 
 PostgreSQL e Temporal só escutam em `127.0.0.1`. As senhas do PostgreSQL e do armazenamento S3 são geradas aleatoriamente pelo `setup.ps1` em `.env`; os defaults de desenvolvimento (ex.: `moneyprinter-local`) permanecem no `compose.yaml` apenas como fallback para rodar sem setup e não devem ser usados fora da máquina local.
 
-## Acesso
+## Acesso local
 
-O administrador é o e-mail gravado em `runtime/secrets/admin.json`. A senha original não pode ser lida de volta: o arquivo guarda salt, iterações e hash PBKDF2-SHA256 (600.000 iterações). Para trocar a senha, rode `.\setup.ps1 -AdminOnly` ou substitua o hash e recrie o `cockpit-api`.
+O Cockpit não possui autenticação de usuário. Não há login, cadastro, cookie de sessão ou credencial de administrador. A API e a interface são publicadas exclusivamente em `127.0.0.1:3000`.
 
-Com `COCKPIT_DISABLE_LOGIN=0`, o login em `POST /api/auth/login` cria o cookie `cockpit_session`. Rotas administrativas exigem essa sessão e o token CSRF. `POST /api/auth/logout` encerra a sessão. `GET /api/auth/session` devolve o administrador atual.
+Na inicialização, o frontend obtém em `GET /api/runtime/bootstrap` um token CSRF interno, persistido em `runtime/secrets/csrf_token`. O navegador precisa enviá-lo no header `X-CSRF-Token` em operações `POST`, `PUT`, `PATCH` e `DELETE`. Essa verificação continua impedindo que outro site use o navegador local para alterar ou publicar conteúdo por meio do Cockpit.
 
-Com `COCKPIT_DISABLE_LOGIN=1`, a API trata toda requisição como sessão local e o login responde 404.
+A autorização externa de YouTube e TikTok continua separada: o operador ainda precisa autorizar cada conta de canal no serviço correspondente.
 
-Tentativas repetidas de login são limitadas por 15 minutos.
+> Não exponha a porta 3000 à LAN, à internet ou a um proxy sem adicionar uma camada de autenticação.
 
 ## Estrutura do código
 
 - `gateway/main.py` — configuração, modelos de entrada, montagem da aplicação FastAPI e um facade que re-exporta os serviços. `gateway.main` continua sendo o namespace compartilhado: workers (`cockpit-operator`, `cockpit-generation-worker`) e testes usam esse módulo diretamente.
-- `gateway/services/` — serviços de domínio por área: `util` (tempo), `db` (SQLite e schema), `auth` (sessões), `observability` (notificações/eventos), `projects`, `turbo` (cliente do MoneyPrinterTurbo), `jobs`, `settings` (defaults, provedores e LLM), `scripts`, `assistant`, `channels` (perfis, credenciais e publicação) e `agents` (estratégia, analytics e operadores). Cada módulo acessa o restante por `gateway.main`, no mesmo padrão de `gateway/auto_generation.py`.
-- `gateway/routers/` — rotas HTTP por área: `system` (saúde, versão, status, logs, notificações), `auth`, `projects`, `settings`, `jobs`, `assistant`, `scripts`, `channels` e `agents`. Cada módulo expõe um `APIRouter` e acessa os serviços por `gateway.main`, no mesmo padrão de `gateway/auto_generation.py`.
+- `gateway/services/` — serviços de domínio por área: `util` (tempo), `db` (SQLite e schema), `runtime` (bootstrap e token CSRF), `observability` (notificações/eventos), `projects`, `turbo` (cliente do MoneyPrinterTurbo), `jobs`, `settings` (defaults, provedores e LLM), `scripts`, `assistant`, `channels` (perfis, credenciais e publicação) e `agents` (estratégia, analytics e operadores). Cada módulo acessa o restante por `gateway.main`, no mesmo padrão de `gateway/auto_generation.py`.
+- `gateway/routers/` — rotas HTTP por área: `system` (saúde, versão, status, logs, notificações), `runtime` (bootstrap local), `projects`, `settings`, `jobs`, `assistant`, `scripts`, `channels` e `agents`. Cada módulo expõe um `APIRouter` e acessa os serviços por `gateway.main`, no mesmo padrão de `gateway/auto_generation.py`.
 - `gateway/growth/` — domínio do Growth OS (PostgreSQL, Temporal, outbox).
 - `gateway/auto_generation.py` — preparação durável e revisão editorial antes do render.
 - `lattice-app/` — protótipo visual congelado; sem build e fora do produto (veja o README do diretório).
@@ -99,7 +99,7 @@ Rascunhos de criação são guardados no navegador por canal e formato. Na prime
 
 O tema claro/escuro fica no `localStorage`.
 
-Arquivos HTML de atividade, usuários, planos, faturas e cadastro continuam no repositório como páginas estáticas antigas. Eles não fazem parte do cockpit em Docker e não têm API de billing.
+Arquivos HTML de atividade, usuários, planos e faturas continuam no repositório como páginas estáticas antigas. Eles não fazem parte do cockpit em Docker e não têm API de billing. As antigas páginas de login e cadastro foram removidas.
 
 ## Geração
 
@@ -145,11 +145,11 @@ O chat responde em linguagem natural com o provedor de linguagem já configurado
 
 ## API principal
 
-Tudo abaixo exige sessão, salvo health e login. Swagger só aparece com `ENABLE_API_DOCS=1`.
+As rotas locais abaixo não exigem usuário autenticado. Operações de mutação exigem o token CSRF interno; leituras e health checks são diretos. Swagger só aparece com `ENABLE_API_DOCS=1`.
 
 | Área | Rotas |
 | --- | --- |
-| Sessão | `/api/auth/login`, `/api/auth/logout`, `/api/auth/session` |
+| Runtime | `/api/runtime/bootstrap` |
 | Saúde | `/api/health/live`, `/api/health/ready`, `/api/health`, `/api/version`, `/api/status` |
 | Canais | `/api/channels`, conexão YouTube e TikTok, refresh |
 | Trabalhos | criação por projeto, consulta, retry, cancelamento, eventos, artefatos, metadados, aprovação e publicação |
@@ -173,9 +173,9 @@ Não existe o fluxo de telas `#/gerador`, `#/youtube` e `#/custos` como menu atu
 
 ## Problemas comuns
 
-**A página pede login e a senha não é aceita.** Confira o e-mail em `runtime/secrets/admin.json`. A senha não está nesse arquivo. Redefina com `.\setup.ps1 -AdminOnly` e recrie o `cockpit-api`.
+**O Cockpit mostra “Não foi possível iniciar o Cockpit local”.** Confirme se o `cockpit-api` está em execução e se `GET /api/runtime/bootstrap` responde. Se o token CSRF mudou, recarregue a página para renovar o bootstrap.
 
-**A interface abre sem pedir senha.** O `cockpit-api` está com `COCKPIT_DISABLE_LOGIN=1`.
+**Uma URL antiga ainda aponta para `/Login.html`.** Esse endereço redireciona para `/` por compatibilidade; não existe mais uma função de login.
 
 **`/api/health/ready` não responde.** Veja `docker compose ps` e o log do `cockpit-api`. A API espera o Turbo e o PostgreSQL saudáveis.
 

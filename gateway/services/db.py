@@ -170,13 +170,6 @@ def _initialize_database_locked() -> None:
               spans_json TEXT NOT NULL DEFAULT '[]'
             );
             CREATE INDEX IF NOT EXISTS idx_observability_events_timestamp ON observability_events(timestamp DESC);
-            CREATE TABLE IF NOT EXISTS sessions (
-              token_hash TEXT PRIMARY KEY, csrf_token TEXT NOT NULL, admin_version TEXT NOT NULL, created_at TEXT NOT NULL,
-              expires_at TEXT NOT NULL, last_seen_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS login_attempts (
-              id INTEGER PRIMARY KEY AUTOINCREMENT, attempted_at TEXT NOT NULL, success INTEGER NOT NULL
-            );
             CREATE TABLE IF NOT EXISTS notifications (
               id TEXT PRIMARY KEY, event_key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, title TEXT NOT NULL,
               detail TEXT NOT NULL DEFAULT '', job_id TEXT REFERENCES video_jobs(id), read_at TEXT,
@@ -220,10 +213,6 @@ def _initialize_database_locked() -> None:
         if "generation_item_id" not in job_columns:
             db.execute("ALTER TABLE video_jobs ADD COLUMN generation_item_id TEXT")
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_video_jobs_generation_item ON video_jobs(generation_item_id) WHERE generation_item_id IS NOT NULL")
-        session_columns = {column["name"] for column in db.execute("PRAGMA table_info(sessions)")}
-        if "admin_version" not in session_columns:
-            # Existing sessions intentionally become invalid after this security migration.
-            db.execute("ALTER TABLE sessions ADD COLUMN admin_version TEXT NOT NULL DEFAULT ''")
         channel_columns = {column["name"] for column in db.execute("PRAGMA table_info(channels)")}
         if "system_prompt" not in channel_columns:
             db.execute("ALTER TABLE channels ADD COLUMN system_prompt TEXT NOT NULL DEFAULT ''")

@@ -69,17 +69,33 @@ async def detect_moonshot_region(client: httpx.AsyncClient, api_key: str) -> str
 
 
 def nvidia_model_or_422(model: str) -> str:
-    if model not in m.NVIDIA_MODEL_IDS:
-        raise HTTPException(status_code=422, detail="Escolha um dos modelos NVIDIA disponíveis no Cockpit.")
+    model = (model or "").strip()
+    if not model:
+        raise HTTPException(status_code=422, detail="Informe um modelo NVIDIA.")
     return model
 
 
-async def nvidia_model_catalog() -> dict[str, Any]:
-    """Returns only supported chat models and never exposes NVIDIA credentials.
+def _model_card(model_id: str, curated: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Curated metadata when known; otherwise a label derived from the provider id."""
+    if curated and model_id in curated:
+        base = curated[model_id]
+        return {**base, "capabilities": dict(base["capabilities"])}
+    org, _, name = model_id.partition("/")
+    return {
+        "id": model_id,
+        "label": name or model_id,
+        "provider": org or "NVIDIA",
+        "description": "Modelo listado pelo provedor.",
+        "capabilities": {"text": True, "image": False, "reasoning": False, "streaming": True},
+    }
 
-    /v1/models is a discovery endpoint, not an authentication probe.  Availability
-    is therefore advisory; the explicit test endpoint is the proof that a selected
-    model can complete a request with the configured key.
+
+async def nvidia_model_catalog() -> dict[str, Any]:
+    """Lists every model the configured NVIDIA key can see via /v1/models.
+
+    Curated entries keep richer labels/capabilities; the live catalog is what
+    the UI can select and route.  /v1/models is discovery, not an auth probe —
+    the test endpoint proves a selected model can complete with the key.
     """
     config_path = m.DATA_DIR / "moneyprinter" / "config.toml"
     config = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
@@ -107,12 +123,45 @@ async def nvidia_model_catalog() -> dict[str, Any]:
             # Deliberately do not put transport/provider details into a browser response.
             catalog_status = "unavailable"
 
-    models = [{**model, "capabilities": dict(model["capabilities"]), "available": (model["id"] in available_ids) if available_ids is not None else None}
-              for model in m.NVIDIA_MODELS]
+    curated = {model["id"]: model for model in m.NVIDIA_MODELS}
+    if available_ids is not None:
+        ordered = [mid for mid in curated if mid in available_ids]
+        ordered.extend(sorted(available_ids - set(ordered)))
+        if selected and selected not in ordered:
+            ordered.insert(0, selected)
+        models = [{**_model_card(mid, curated), "available": mid in available_ids} for mid in ordered]
+    else:
+        models = [{**_model_card(model["id"], curated), "available": None} for model in m.NVIDIA_MODELS]
     value = {"models": models, "catalog_status": catalog_status, "checked_at": checked_at}
     m._nvidia_catalog_cache.clear()
     m._nvidia_catalog_cache.update({"fingerprint": fingerprint, "expires_at": time.monotonic() + m.NVIDIA_CATALOG_CACHE_SECONDS, "value": value})
     return {**value, "selected_model": selected}
+
+
+async def moonshot_model_catalog() -> dict[str, Any]:
+    """Lists models from the configured Moonshot/Kimi endpoint when a key exists."""
+    key, base_url, selected = m.moonshot_config()
+    catalog_status = "not_configured" if not key else "unavailable"
+    models: list[dict[str, Any]] = []
+    checked_at = m.now()
+    if key:
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(10)) as client:
+                response = await client.get(f"{base_url}/models", headers={"Authorization": f"Bearer {key}"})
+            if response.status_code == 200:
+                data = response.json().get("data", [])
+                ids = [str(item.get("id")) for item in data if isinstance(item, dict) and item.get("id")]
+                if selected and selected not in ids:
+                    ids.insert(0, selected)
+                models = [{"id": mid, "label": mid, "provider": "Moonshot", "description": "", "capabilities": {"text": True}, "available": True} for mid in ids]
+                catalog_status = "available"
+            elif response.status_code in {401, 403}:
+                catalog_status = "unauthorized"
+        except (httpx.HTTPError, ValueError, TypeError):
+            catalog_status = "unavailable"
+    if selected and not any(model["id"] == selected for model in models):
+        models.insert(0, {"id": selected, "label": selected, "provider": "Moonshot", "description": "", "capabilities": {"text": True}, "available": None})
+    return {"models": models, "catalog_status": catalog_status, "checked_at": checked_at, "selected_model": selected, "base_url": base_url}
 
 
 def nvidia_chat_body(
@@ -123,7 +172,7 @@ def nvidia_chat_body(
     max_tokens: int | None = None,
     fast_script: bool = False,
 ) -> dict[str, Any]:
-    """Builds only the parameters documented for each supported NIM model."""
+    """Chat body for any routed NVIDIA model; known ids get tuned params."""
     model = m.nvidia_model_or_422(model)
     body: dict[str, Any] = {
         "model": model,
@@ -148,6 +197,9 @@ def nvidia_chat_body(
         # prose, but turn it off for JSON contracts.
         body.update({"temperature": 1, "top_p": 0.95,
                      "chat_template_kwargs": {"enable_thinking": task != "json"}})
+    else:
+        # ponytail: generic OpenAI-compatible defaults; per-model tuning if a profile fails in prod
+        body.update({"temperature": 0.7})
     return body
 
 

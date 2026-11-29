@@ -71,6 +71,11 @@ async def list_nvidia_models() -> dict[str, Any]:
     return await m.nvidia_model_catalog()
 
 
+@router.get("/api/settings/providers/moonshot/models")
+async def list_moonshot_models() -> dict[str, Any]:
+    return await m.moonshot_model_catalog()
+
+
 @router.post("/api/settings/providers/nvidia/test")
 async def test_nvidia_model(input: m.NvidiaModelTest) -> dict[str, Any]:
     model = m.nvidia_model_or_422(input.model)
@@ -85,7 +90,9 @@ async def test_nvidia_model(input: m.NvidiaModelTest) -> dict[str, Any]:
     # model and key without consuming a full reasoning budget.
     probe_body = {"model": model, "messages": [{"role": "user", "content": "Responda somente: OK."}], "max_tokens": 16, "stream": False}
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=60)) as client:
+        # Probe ceiling matches NVIDIA_PROBE_TIMEOUT_SECONDS; keep httpx under that so
+        # wait_for and the client don't race with mismatched limits.
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=m.NVIDIA_PROBE_TIMEOUT_SECONDS)) as client:
             response = await asyncio.wait_for(
                 client.post(f"{m.NVIDIA_BASE_URL}/chat/completions", headers={"Authorization": f"Bearer {key}"}, json=probe_body),
                 timeout=m.NVIDIA_PROBE_TIMEOUT_SECONDS,
@@ -223,4 +230,6 @@ async def update_providers(input: m.ProviderCredentials) -> dict[str, Any]:
     if input.upload_post_username:
         text = m._toml_set(text, "upload_post_username", f'"{m._toml_escape(input.upload_post_username)}"')
     config_path.write_text(text, encoding="utf-8")
+    if input.nvidia_api_key or input.nvidia_text_model:
+        m._nvidia_catalog_cache.clear()
     return {**m.provider_readiness(), "restart_required": turbo_changed, "turbo_pending_restart": turbo_changed}
