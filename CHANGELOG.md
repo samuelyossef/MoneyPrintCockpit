@@ -4,6 +4,15 @@ Mudanças relevantes do MoneyPrinter Cockpit são registradas aqui por versão. 
 
 ## [Unreleased]
 
+- Modelos baratos e gratuitos primeiro:
+  - O padrão do OpenRouter passa a ser `openrouter/free`, que só usa modelos gratuitos.
+  - As listas do OpenRouter mostram os modelos gratuitos primeiro, depois do mais barato ao mais caro, com o preço no nome.
+- Modelos que raciocinam:
+  - No OpenRouter, o texto pede raciocínio curto (`effort: low`) e ganha folga de tokens para isso.
+  - Se o modelo gastar todo o limite raciocinando sem responder, o pedido é repetido uma vez com limite maior. Só se paga pelo que for usado.
+  - Quando ainda assim não houver resposta, o erro diz isso em vez de "JSON inválido".
+- O chat inclui o plano (formato, canal, tema, opções) na chave do pedido. Assim, a mesma conversa com um plano diferente cria um vídeo novo em vez de dar "solicitação já usada".
+
 - Curadoria de cenas com Pexels, Pixabay e Coverr (geração automática e chat):
   - O banco escolhido no vídeo é consultado primeiro; o seguinte só quando ele não traz nada que sirva. Antes, os três eram sempre consultados, em ordem fixa.
   - As buscas de vídeo e de foto do mesmo banco rodam juntas.

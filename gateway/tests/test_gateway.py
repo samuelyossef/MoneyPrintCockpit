@@ -474,10 +474,17 @@ class GatewayContractTests(unittest.TestCase):
     def test_openrouter_catalog_lists_live_text_models_every_time(self):
         self.addCleanup(self.main._openrouter_catalog_cache.clear)
         data = [
-            {"id": "vendor/vision", "name": "Vendor Vision", "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text"]}},
+            {"id": "vendor/vision", "name": "Vendor Vision", "pricing": {"prompt": "0.000001", "completion": "0.000002"},
+             "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text"]}},
             {"id": "vendor/painter", "name": "Painter", "architecture": {"input_modalities": ["text"], "output_modalities": ["image"]}},
-            {"id": "openrouter/auto", "name": "Auto Router", "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text", "image"]}},
-            {"id": "acme/plain", "name": "Acme Plain", "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]}},
+            {"id": "openrouter/auto", "name": "Auto Router", "pricing": {"prompt": "-1", "completion": "-1"},
+             "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text", "image"]}},
+            {"id": "acme/plain", "name": "Acme Plain", "pricing": {"prompt": "0.0000001", "completion": "0.0000002"},
+             "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]}},
+            {"id": "openrouter/free", "name": "Free Models Router", "pricing": {"prompt": "0", "completion": "0"},
+             "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text"]}},
+            {"id": "acme/small:free", "name": "Acme Small", "pricing": {"prompt": "0", "completion": "0"},
+             "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]}},
         ]
         with self._openrouter_listing(data) as get:
             first = asyncio.run(self.main.openrouter_model_catalog())
@@ -485,10 +492,13 @@ class GatewayContractTests(unittest.TestCase):
             second = asyncio.run(self.main.openrouter_model_catalog())
         self.assertEqual(get.await_count, 2)
         self.assertNotIn("headers", get.await_args.kwargs)
-        # Image-only output is left out; the default router comes first, then by name.
-        self.assertEqual([model["id"] for model in first["models"]], ["openrouter/auto", "acme/plain", "vendor/vision"])
-        self.assertEqual([model["capabilities"]["image"] for model in first["models"]], [True, False, True])
-        self.assertEqual([model["id"] for model in second["models"]], ["openrouter/auto", "acme/plain"])
+        # Image-only output is left out; the free router first, then free, then cheapest, unpriced last.
+        self.assertEqual([model["id"] for model in first["models"]],
+                         ["openrouter/free", "acme/small:free", "acme/plain", "vendor/vision", "openrouter/auto"])
+        self.assertEqual([model["capabilities"]["image"] for model in first["models"]], [True, False, False, True, True])
+        self.assertEqual([model["label"] for model in first["models"][1:4]],
+                         ["Acme Small · grátis", "Acme Plain · US$ 0.30/M tokens", "Vendor Vision · US$ 3.00/M tokens"])
+        self.assertEqual([model["id"] for model in second["models"]], ["openrouter/free", "acme/small:free", "acme/plain", "openrouter/auto"])
         self.assertTrue(second["selected_available"])
 
     def test_validate_openrouter_key_uses_the_key_endpoint(self):

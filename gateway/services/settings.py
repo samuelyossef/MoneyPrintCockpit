@@ -113,7 +113,16 @@ async def nvidia_model_catalog() -> dict[str, Any]:
     return {**value, "selected_model": selected, "selected_available": selected in available_ids}
 
 
-OPENROUTER_CATALOG_PATHS = {"text": "/models", "vision": "/models", "image": "/images/models", "video": "/videos/models"}
+def _openrouter_price(pricing: Any) -> float | None:
+    """Input plus output price in US$ per million tokens; None when OpenRouter gives no fixed price."""
+    try:
+        prompt, completion = float(pricing["prompt"]), float(pricing["completion"])
+    except (TypeError, KeyError, ValueError):
+        return None
+    return None if prompt < 0 or completion < 0 else round((prompt + completion) * 1_000_000, 2)
+
+
+OPENROUTER_CATALOG_PATHS ={"text": "/models", "vision": "/models", "image": "/images/models", "video": "/videos/models"}
 
 
 async def openrouter_model_catalog(function: str = "text") -> dict[str, Any]:
@@ -136,13 +145,19 @@ async def openrouter_model_catalog(function: str = "text") -> dict[str, Any]:
                 if function == "vision" and not takes_image:
                     continue
                 model_id = str(item["id"])
-                entry = {"id": model_id, "label": str(item.get("name") or model_id), "provider": model_id.split("/")[0],
-                         "description": str(item.get("description") or "")[:240],
+                price = _openrouter_price(item.get("pricing"))
+                label = str(item.get("name") or model_id)
+                if price is not None:
+                    label += " · grátis" if price == 0 else f" · US$ {price:.2f}/M tokens"
+                entry = {"id": model_id, "label": label, "provider": model_id.split("/")[0],
+                         "description": str(item.get("description") or "")[:240], "price_per_million": price,
                          "capabilities": {"text": function in {"text", "vision"}, "image": takes_image}, "available": True}
                 if function == "video":
                     entry.update({key: item.get(key) for key in ("supported_durations", "supported_aspect_ratios", "supported_resolutions")})
                 models.append(entry)
-            models.sort(key=lambda model: (model["id"] != m.OPENROUTER_DEFAULT_TEXT_MODEL, model["label"].lower()))
+            # The free router first, then free models, then the cheapest; unpriced ones last.
+            models.sort(key=lambda model: (model["id"] != m.OPENROUTER_DEFAULT_TEXT_MODEL, model["price_per_million"] is None,
+                                           model["price_per_million"] or 0, model["label"].lower()))
             catalog_status = "available"
     except (httpx.HTTPError, ValueError, TypeError, AttributeError):
         catalog_status = "unavailable"
@@ -344,6 +359,17 @@ def llm_task(prompt: str, json_mode: bool) -> Literal["json", "outline", "script
     return "json" if json_mode else "script"
 
 
+OPENROUTER_REASONING_HEADROOM = 4096
+
+
+def _thought_without_answer(response: httpx.Response) -> bool:
+    try:
+        choice = response.json()["choices"][0]
+        return not choice["message"].get("content") and choice.get("finish_reason") == "length"
+    except (ValueError, KeyError, IndexError, TypeError):
+        return False
+
+
 async def llm_chat(
     prompt: str,
     json_mode: bool = False,
@@ -365,10 +391,20 @@ async def llm_chat(
         body = m.nvidia_chat_body(model, prompt, task or m.llm_task(prompt, json_mode), max_tokens=max_tokens, fast_script=fast_script)
     elif max_tokens is not None:
         body["max_tokens"] = max_tokens
+    if provider == "openrouter":
+        # Reasoning tokens count against max_tokens, so auto-routed reasoning models could spend
+        # the whole answer budget thinking. Keep thinking short and leave it headroom; only used tokens are billed.
+        body["reasoning"] = {"effort": "low"}
+        if max_tokens is not None:
+            body["max_tokens"] = max_tokens + OPENROUTER_REASONING_HEADROOM
     read_timeout = m.NVIDIA_GENERATION_READ_TIMEOUT_SECONDS if provider == "nvidia" else 180
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=read_timeout)) as client:
             response = await m.send_with_retry(client, "POST", f"{base_url}/chat/completions", headers={"Authorization": f"Bearer {key}"}, json=body)
+            if provider == "openrouter" and "max_tokens" in body and _thought_without_answer(response):
+                # Routed models differ in how much they think; one retry with a much larger budget.
+                body["max_tokens"] += OPENROUTER_REASONING_HEADROOM * 3
+                response = await m.send_with_retry(client, "POST", f"{base_url}/chat/completions", headers={"Authorization": f"Bearer {key}"}, json=body)
     except httpx.ReadTimeout as exc:
         if provider == "nvidia":
             raise HTTPException(
@@ -385,15 +421,22 @@ async def llm_chat(
     if response.status_code >= 400:
         raise HTTPException(status_code=502, detail=f"{label} respondeu com erro {response.status_code}.")
     try:
-        message = response.json()["choices"][0]["message"]
+        choice = response.json()["choices"][0]
+        message = choice["message"]
         # NVIDIA reasoning models may send their private chain-of-thought in a
         # separate field.  The Cockpit keeps only the final content for scripts
         # and metadata; reasoning is intentionally neither persisted nor shown.
-        _reasoning = message.get("reasoning_content")
         content = message.get("content")
-        return str(content) if content is not None else ""
     except (ValueError, KeyError, IndexError, TypeError) as exc:
         raise HTTPException(status_code=502, detail=f"O {label} devolveu uma resposta inesperada") from exc
+    if not content and choice.get("finish_reason") == "length":
+        # A reasoning model spent the whole budget thinking; retrying with the same model rarely helps.
+        raise HTTPException(
+            status_code=502,
+            detail=f"O modelo {model} ({label}) gastou todo o limite de resposta raciocinando e não escreveu a resposta. "
+                   "Escolha um modelo mais rápido para a função Texto em Configurações.",
+        )
+    return str(content) if content is not None else ""
 
 
 def parse_json_object(content: str) -> dict[str, Any]:

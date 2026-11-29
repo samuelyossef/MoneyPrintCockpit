@@ -190,7 +190,7 @@ MOONSHOT_ENDPOINTS = {"china": "https://api.moonshot.cn/v1", "global": "https://
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 # OpenRouter's own router: always listed, accepts images and picks a model per request.
-OPENROUTER_DEFAULT_TEXT_MODEL = "openrouter/auto"
+OPENROUTER_DEFAULT_TEXT_MODEL = "openrouter/free"  # OpenRouter's router over its free models; accepts images.
 NVIDIA_DEFAULT_TEXT_MODEL = "moonshotai/kimi-k3.1-pro"
 NVIDIA_DEFAULT_VISION_MODEL = "moonshotai/kimi-k3.1-pro"
 NVIDIA_DEFAULT_IMAGE_MODEL = "black-forest-labs/flux.1-schnell"

@@ -198,6 +198,35 @@ class VisualSpecialistsTests(unittest.TestCase):
         self.assertIsNone(scene["selected"])
         self.assertEqual(scene["candidates"][0]["reason"], "Outro assunto")
 
+    def test_reasoning_that_fills_the_budget_gets_a_clear_error(self):
+        import httpx
+
+        async def send(*_args, **_kwargs):
+            return httpx.Response(200, json={"choices": [{"finish_reason": "length", "message": {"content": None, "reasoning_content": "..."}}]})
+
+        with patch.object(main, "llm_config", return_value=("moonshot", "https://example.com/v1", "key", "some/model")), \
+             patch.object(main, "send_with_retry", new=send):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(main.llm_json_object("Responda JSON", label="requisitos"))
+        self.assertIn("some/model", raised.exception.detail)
+        self.assertIn("raciocinando", raised.exception.detail)
+
+    def test_openrouter_text_asks_for_short_reasoning(self):
+        import httpx
+        sent = []
+
+        async def send(*_args, json, **_kwargs):
+            sent.append(dict(json))
+            if len(sent) == 1:  # The first routed model only thinks.
+                return httpx.Response(200, json={"choices": [{"finish_reason": "length", "message": {"content": None}}]})
+            return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": "ok"}}]})
+
+        with patch.object(main, "llm_config", return_value=("openrouter", "https://example.com/v1", "key", "openrouter/auto")), \
+             patch.object(main, "send_with_retry", new=send):
+            self.assertEqual(asyncio.run(main.llm_chat("p", max_tokens=100)), "ok")
+        self.assertEqual([(body["reasoning"], body["max_tokens"]) for body in sent],
+                         [({"effort": "low"}, 100 + 4096), ({"effort": "low"}, 100 + 4 * 4096)])
+
     def test_vision_retries_transient_http_error(self):
         import httpx
         calls = []

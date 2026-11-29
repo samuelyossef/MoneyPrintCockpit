@@ -80,7 +80,9 @@ async def _video_action(action: str, input: Any, channel: dict[str, Any], args: 
     if channel.get("status") != "connected":
         return {"action": "clarify", "message": "O canal não está conectado. Reconecte em Canais."}
     from gateway.auto_generation import AutoGenerationInput, create_auto_batch
-    history = json.dumps([[item.role, item.content] for item in input.messages], ensure_ascii=False)
+    # The plan is part of the key: a resent turn reuses its batch, a differently planned one is a new video.
+    history = json.dumps([[[item.role, item.content] for item in input.messages], format, channel["id"], subject, settings],
+                         ensure_ascii=False, sort_keys=True)
     request_id = hashlib.sha256(history.encode("utf-8")).hexdigest()[:32]
     try:
         project = m.get_or_create_project(m.PROJECT_NAMES[format], str(channel.get("language") or "pt-BR"))
