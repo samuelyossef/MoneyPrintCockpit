@@ -4,6 +4,13 @@ Mudanças relevantes do MoneyPrinter Cockpit são registradas aqui por versão. 
 
 ## [Unreleased]
 
+- Curadoria de cenas com Pexels, Pixabay e Coverr (geração automática e chat):
+  - O banco escolhido no vídeo é consultado primeiro; o seguinte só quando ele não traz nada que sirva. Antes, os três eram sempre consultados, em ordem fixa.
+  - As buscas de vídeo e de foto do mesmo banco rodam juntas.
+  - O modelo de Visão julga primeiro a miniatura da busca, e só o material aprovado é baixado por inteiro. Antes, até 5 vídeos completos eram baixados por trecho.
+  - Chave rejeitada e limite de uso deixam de ser ignorados e aparecem na mensagem de pausa do trecho.
+  - O Pixabay passa a usar `safesearch` e filtra a orientação das fotos.
+
 - Assistente integrado:
   - O Texto usa outro provedor que tenha chave quando o escolhido não tem, e o chat avisa.
   - O chat cria vídeos sem canal conectado, no canal interno "Biblioteca", que não aparece nas listas e não pode ser publicado.

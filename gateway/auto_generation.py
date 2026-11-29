@@ -927,7 +927,9 @@ async def _prepare_and_submit(item: dict[str, Any], owner: str) -> None:
                 if result.get("selected"):
                     used.add(result["selected"])
                 else:
-                    failures.append(PauseGeneration(f"O trecho {index + 1} não tem imagem ou vídeo coerente. Escolha uma alternativa ou ajuste a busca."))
+                    banks = "; ".join(result.get("search_errors") or [])
+                    failures.append(PauseGeneration(f"O trecho {index + 1} não tem imagem ou vídeo coerente. Escolha uma alternativa ou ajuste a busca."
+                                                    + (f" Bancos: {banks}." if banks else "")))
             generated["scenes"] = scenes
             _save(item_id, owner, "visual_curator", generated)
             if failures:

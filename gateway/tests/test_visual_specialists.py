@@ -100,7 +100,7 @@ class VisualSpecialistsTests(unittest.TestCase):
         item_id = "00000000-0000-0000-0000-000000000003"
         searches = []
 
-        async def search(query, _aspect, _seconds):
+        async def search(query, *_rest):
             searches.append(query)
             return [{"id": query, "provider": "pexels", "kind": "image", "url": "https://images.pexels.com/a.jpg",
                      "source_page": "https://pexels.com/a", "asset_id": query, "width": 900, "height": 1600,
@@ -131,6 +131,72 @@ class VisualSpecialistsTests(unittest.TestCase):
         self.assertEqual(scene["query"], searches[-1])
         self.assertEqual(scene["selected"], searches[-1])
         self.assertEqual([candidate["status"] for candidate in scene["candidates"]], ["rejected", "approved"])
+
+    def _stock_keys(self, text):
+        config = main.DATA_DIR / "moneyprinter" / "config.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text("[app]\n" + text, encoding="utf-8")
+
+    def test_chosen_bank_is_asked_first_and_next_only_when_empty(self):
+        import httpx
+        self._stock_keys('pexels_api_keys = ["px"]\npixabay_api_keys = ["pb"]\n')
+        called = []
+
+        async def get_json(url, *, params, headers=None):
+            called.append(url)
+            if "pixabay" in url:
+                return {"hits": []}
+            if "videos" in url:
+                return {"videos": [{"id": 7, "duration": 10, "url": "https://www.pexels.com/video/7", "image": "https://images.pexels.com/7.jpg",
+                                    "video_files": [{"link": "https://videos.pexels.com/7.mp4", "width": 1080, "height": 1920}]}]}
+            raise httpx.HTTPStatusError("x", request=httpx.Request("GET", url), response=httpx.Response(429))
+
+        errors = []
+        with patch.object(specialists, "_get_json", new=get_json):
+            found = asyncio.run(specialists.search_stock("coffee", "9:16", 4, "pixabay", errors))
+        self.assertTrue(all("pixabay" in url for url in called[:2]))
+        self.assertTrue(all("pexels" in url for url in called[2:]))
+        self.assertEqual([(c["provider"], c["preview"]) for c in found], [("pexels", "https://images.pexels.com/7.jpg")])
+        self.assertEqual(errors, ["Pexels: limite de uso atingido"])
+
+    def test_rejected_key_is_reported(self):
+        import httpx
+        self._stock_keys('pexels_api_keys = ["bad"]\n')
+
+        async def get_json(url, **_kwargs):
+            raise httpx.HTTPStatusError("x", request=httpx.Request("GET", url), response=httpx.Response(401))
+
+        errors = []
+        with patch.object(specialists, "_get_json", new=get_json):
+            self.assertEqual(asyncio.run(specialists.search_stock("coffee", "9:16", 4, "pexels", errors)), [])
+        self.assertEqual(set(errors), {"Pexels: chave rejeitada"})
+
+    def test_thumbnail_rejection_skips_download(self):
+        item_id = "00000000-0000-0000-0000-000000000004"
+        candidate = {"id": "v", "provider": "pexels", "kind": "video", "url": "https://videos.pexels.com/v.mp4",
+                     "preview": "https://images.pexels.com/v.jpg", "source_page": "", "asset_id": "v",
+                     "width": 1080, "height": 1920, "duration": 10, "query": "coffee"}
+
+        async def search(*_args):
+            return [candidate]
+
+        async def preview(_url):
+            return b"thumb"
+
+        async def judge(_frame, _prompt):
+            return {"approved": False, "score": 5, "reason": "Outro assunto"}
+
+        async def repair(*_args, **_kwargs):
+            return {"query": ""}
+
+        context = {"settings": {"video_aspect": "9:16", "video_clip_duration": 4}, "channel": {"niche": "Café"}, "visual_guide": "", "subject": "Café"}
+        with patch.object(specialists, "search_stock", new=search), patch.object(specialists, "fetch_preview", new=preview), \
+             patch.object(specialists, "judge_frame", new=judge), patch.object(specialists, "download_candidate") as download, \
+             patch.object(main, "llm_json_object", new=repair):
+            scene = asyncio.run(specialists.curate_scene(item_id, 0, "coffee", "coffee", context))
+        download.assert_not_called()
+        self.assertIsNone(scene["selected"])
+        self.assertEqual(scene["candidates"][0]["reason"], "Outro assunto")
 
     def test_vision_retries_transient_http_error(self):
         import httpx

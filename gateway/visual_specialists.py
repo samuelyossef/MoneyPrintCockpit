@@ -64,12 +64,36 @@ async def _get_json(url: str, *, params: dict[str, Any], headers: dict[str, str]
     return data if isinstance(data, dict) else {}
 
 
-def _candidate(provider: str, kind: str, url: str, page: str, asset_id: Any, width: int, height: int, duration: float, query: str) -> dict[str, Any] | None:
+def _candidate(provider: str, kind: str, url: str, page: str, asset_id: Any, width: int, height: int, duration: float, query: str,
+               preview: str = "") -> dict[str, Any] | None:
     if not _safe_url(url) or width < 500 or height < 500:
         return None
     return {"id": f"{provider}-{kind}-{asset_id}", "provider": provider, "kind": kind,
             "url": url, "source_page": page if _safe_url(page) else "", "asset_id": str(asset_id),
-            "width": width, "height": height, "duration": duration, "query": query}
+            "width": width, "height": height, "duration": duration, "query": query,
+            "preview": preview if _safe_url(preview) else ""}
+
+
+STOCK_PROVIDERS = ("pexels", "pixabay", "coverr")
+
+
+def _provider_order(primary: str) -> list[str]:
+    """The bank chosen for the video first, then the others that have a key."""
+    return [provider for provider in dict.fromkeys((primary, *STOCK_PROVIDERS))
+            if provider in STOCK_PROVIDERS and _key(f"{provider}_api_keys")]
+
+
+def _search_error(provider: str, exc: BaseException) -> str:
+    name = provider.capitalize()
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        # Pixabay answers 400 for a wrong key.
+        if code in (401, 403) or (provider == "pixabay" and code == 400):
+            return f"{name}: chave rejeitada"
+        if code == 429:
+            return f"{name}: limite de uso atingido"
+        return f"{name}: HTTP {code}"
+    return f"{name}: {type(exc).__name__}"
 
 
 def rendition_priority(rendition: dict[str, Any]) -> tuple[bool, int]:
@@ -78,71 +102,94 @@ def rendition_priority(rendition: dict[str, Any]) -> tuple[bool, int]:
     return pixels < target, abs(pixels - target)
 
 
-async def search_stock(query: str, aspect: str, clip_seconds: float) -> list[dict[str, Any]]:
-    """Use current stock-bank keys; only public media URLs enter the download path."""
-    if not any(_key(name) for name in ("pexels_api_keys", "pixabay_api_keys", "coverr_api_keys")):
+async def search_stock(query: str, aspect: str, clip_seconds: float, source: str = "pexels",
+                       errors: list[str] | None = None) -> list[dict[str, Any]]:
+    """Ask the chosen bank first and the next one only when it brings nothing usable.
+
+    Only public media URLs enter the download path. Key and quota failures go to ``errors``.
+    """
+    order = _provider_order(source)
+    if not order:
         raise HTTPException(status_code=409, detail="Configure uma chave de Pexels, Pixabay ou Coverr para a curadoria visual.")
-    found: list[dict[str, Any]] = []
+    errors = [] if errors is None else errors
     orientation = "portrait" if aspect == "9:16" else "landscape" if aspect == "16:9" else "square"
-    pexels = _key("pexels_api_keys")
-    if pexels:
-        headers = {"Authorization": pexels}
+
+    def video(provider: str, item: dict[str, Any], renditions: list[dict[str, Any]], page: str, preview: Any) -> dict[str, Any] | None:
+        duration = float(item.get("duration") or 0)
+        if duration < clip_seconds:
+            return None
+        for rendition in sorted(renditions, key=rendition_priority):
+            candidate = _candidate(provider, "video", str(rendition.get("link") or rendition.get("url") or ""), page, item.get("id"),
+                                   int(rendition.get("width") or 0), int(rendition.get("height") or 0), duration, query, str(preview or ""))
+            if candidate and aspect_matches(candidate, aspect):
+                return candidate
+        return None
+
+    def photo(provider: str, item: dict[str, Any], url: Any, page: Any, width: Any, height: Any, preview: Any) -> dict[str, Any] | None:
+        return _candidate(provider, "image", str(url or ""), str(page or ""), item.get("id"), int(width or 0), int(height or 0),
+                          clip_seconds, query, str(preview or ""))
+
+    def requests(provider: str, key: str) -> list[tuple[str, dict[str, Any], dict[str, str] | None, Any]]:
+        if provider == "pexels":
+            params, headers = {"query": query, "per_page": 8, "orientation": orientation}, {"Authorization": key}
+            return [
+                ("https://api.pexels.com/v1/videos/search", params, headers, lambda data: [
+                    video("pexels", item, item.get("video_files") or [], str(item.get("url") or ""), item.get("image"))
+                    for item in data.get("videos", [])]),
+                ("https://api.pexels.com/v1/search", params, headers, lambda data: [
+                    photo("pexels", item, (item.get("src") or {}).get("large2x"), item.get("url"), item.get("width"), item.get("height"),
+                          (item.get("src") or {}).get("medium"))
+                    for item in data.get("photos", [])]),
+            ]
+        if provider == "pixabay":
+            params = {"key": key, "q": query, "per_page": 8, "safesearch": "true"}
+            photo_orientation = {"9:16": "vertical", "16:9": "horizontal"}.get(aspect, "all")
+            return [
+                ("https://pixabay.com/api/videos/", params, None, lambda data: [
+                    video("pixabay", item, list((item.get("videos") or {}).values()), str(item.get("pageURL") or ""),
+                          next((r.get("thumbnail") for r in (item.get("videos") or {}).values() if r.get("thumbnail")), ""))
+                    for item in data.get("hits", [])]),
+                ("https://pixabay.com/api/", {**params, "image_type": "photo", "orientation": photo_orientation}, None, lambda data: [
+                    photo("pixabay", item, item.get("largeImageURL"), item.get("pageURL"), item.get("imageWidth"), item.get("imageHeight"),
+                          item.get("webformatURL"))
+                    for item in data.get("hits", [])]),
+            ]
+        filter_ = "is_vertical:true" if aspect == "9:16" else "is_vertical:false"
+        return [("https://api.coverr.co/videos", {"query": query, "page_size": 8, "urls": "true", "filter": filter_},
+                 {"Authorization": f"Bearer {key}"}, lambda data: [
+                     video("coverr", item, [{"link": (item.get("urls") or {}).get("mp4_download"), "width": item.get("max_width"),
+                                             "height": item.get("max_height")}],
+                           str(item.get("canonical_url") or ""), item.get("thumbnail") or item.get("poster"))
+                     for item in data.get("hits", [])])]
+
+    async def fetch(provider: str, url: str, params: dict[str, Any], headers: dict[str, str] | None, parse: Any) -> list[dict[str, Any]]:
         try:
-            data = await _get_json("https://api.pexels.com/v1/videos/search", params={"query": query, "per_page": 8, "orientation": orientation}, headers=headers)
-            for video in data.get("videos", []):
-                if float(video.get("duration") or 0) < clip_seconds:
-                    continue
-                for rendition in sorted(video.get("video_files") or [], key=rendition_priority):
-                    candidate = _candidate("pexels", "video", str(rendition.get("link") or ""), str(video.get("url") or ""), video.get("id"), int(rendition.get("width") or 0), int(rendition.get("height") or 0), float(video.get("duration") or 0), query)
-                    if candidate and aspect_matches(candidate, aspect):
-                        found.append(candidate)
-                        break
-        except (httpx.HTTPError, ValueError, TypeError):
-            pass
-        try:
-            data = await _get_json("https://api.pexels.com/v1/search", params={"query": query, "per_page": 8, "orientation": orientation}, headers=headers)
-            for photo in data.get("photos", []):
-                candidate = _candidate("pexels", "image", str((photo.get("src") or {}).get("large2x") or ""), str(photo.get("url") or ""), photo.get("id"), int(photo.get("width") or 0), int(photo.get("height") or 0), clip_seconds, query)
-                if candidate and aspect_matches(candidate, aspect):
-                    found.append(candidate)
-        except (httpx.HTTPError, ValueError, TypeError):
-            pass
-    pixabay = _key("pixabay_api_keys")
-    if pixabay:
-        try:
-            data = await _get_json("https://pixabay.com/api/videos/", params={"key": pixabay, "q": query, "per_page": 8})
-            for video in data.get("hits", []):
-                if float(video.get("duration") or 0) < clip_seconds:
-                    continue
-                for rendition in sorted((video.get("videos") or {}).values(), key=rendition_priority):
-                    candidate = _candidate("pixabay", "video", str(rendition.get("url") or ""), str(video.get("pageURL") or ""), video.get("id"), int(rendition.get("width") or 0), int(rendition.get("height") or 0), float(video.get("duration") or 0), query)
-                    if candidate and aspect_matches(candidate, aspect):
-                        found.append(candidate)
-                        break
-        except (httpx.HTTPError, ValueError, TypeError):
-            pass
-        try:
-            data = await _get_json("https://pixabay.com/api/", params={"key": pixabay, "q": query, "image_type": "photo", "per_page": 8})
-            for photo in data.get("hits", []):
-                candidate = _candidate("pixabay", "image", str(photo.get("largeImageURL") or ""), str(photo.get("pageURL") or ""), photo.get("id"), int(photo.get("imageWidth") or 0), int(photo.get("imageHeight") or 0), clip_seconds, query)
-                if candidate and aspect_matches(candidate, aspect):
-                    found.append(candidate)
-        except (httpx.HTTPError, ValueError, TypeError):
-            pass
-    coverr = _key("coverr_api_keys")
-    if coverr:
-        try:
-            data = await _get_json("https://api.coverr.co/videos", params={"query": query, "page_size": 8, "urls": "true", "filter": "is_vertical:true" if aspect == "9:16" else "is_vertical:false"}, headers={"Authorization": f"Bearer {coverr}"})
-            for video in data.get("hits", []):
-                duration = float(video.get("duration") or 0)
-                if duration < clip_seconds:
-                    continue
-                candidate = _candidate("coverr", "video", str((video.get("urls") or {}).get("mp4_download") or ""), str(video.get("canonical_url") or ""), video.get("id"), int(video.get("max_width") or 0), int(video.get("max_height") or 0), duration, query)
-                if candidate and aspect_matches(candidate, aspect):
-                    found.append(candidate)
-        except (httpx.HTTPError, ValueError, TypeError):
-            pass
-    return found
+            return [candidate for candidate in parse(await _get_json(url, params=params, headers=headers))
+                    if candidate and aspect_matches(candidate, aspect)]
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError) as exc:
+            errors.append(_search_error(provider, exc))
+            return []
+
+    for provider in order:
+        # The video and photo searches of one bank run together.
+        batches = await asyncio.gather(*(fetch(provider, *request) for request in requests(provider, _key(f"{provider}_api_keys"))))
+        found = [candidate for batch in batches for candidate in batch]
+        if found:
+            return found
+    return []
+
+
+async def fetch_preview(url: str) -> bytes:
+    """Search thumbnail, judged before paying for the full download; empty when unavailable."""
+    if not _safe_url(url):
+        return b""
+    try:
+        async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
+            response = await client.get(url)
+            response.raise_for_status()
+    except httpx.HTTPError:
+        return b""
+    return response.content if 1024 <= len(response.content) <= 5 * 1024 * 1024 else b""
 
 
 def aspect_matches(candidate: dict[str, Any], aspect: str) -> bool:
@@ -423,7 +470,10 @@ async def curate_scene(item_id: str, index: int, chunk: str, query: str, context
             except (HTTPException, ValueError, TypeError) as exc:
                 scene["search_repair_error"] = str(getattr(exc, "detail", exc))[:300]
                 break
-        candidates = await search_stock(scene["query"], aspect, clip_seconds)
+        errors: list[str] = []
+        candidates = await search_stock(scene["query"], aspect, clip_seconds, settings.get("video_source") or "pexels", errors)
+        if errors:
+            scene["search_errors"] = list(dict.fromkeys([*scene.get("search_errors", []), *errors]))
         candidates.sort(key=lambda candidate: candidate.get("kind") != "video")
         considered = 0
         for candidate in candidates:
@@ -433,25 +483,31 @@ async def curate_scene(item_id: str, index: int, chunk: str, query: str, context
             seen.add(candidate["id"])
             record = {key: value for key, value in candidate.items() if key != "url"}
             record["status"] = "rejected"
+            prompt = (f"Avalie o quadro REAL de um material de banco para um vídeo sobre {context['channel']['niche']}. "
+                      f"Tema: {context.get('subject', '')}. Narração deste corte: {chunk}. "
+                      f"Estilo visual e elementos proibidos: {context.get('visual_guide', '')}. "
+                      "Aprove somente se o conteúdo visível corresponder ao assunto concreto deste trecho e ao estilo. "
+                      "Rejeite coincidências superficiais, marcas indesejadas e cenas fora do tema.")
             try:
-                path = await download_candidate(candidate, item_id, index, len(scene["candidates"]))
-                info = await asyncio.to_thread(probe, path)
-                if info["width"] < 500 or info["height"] < 500 or not aspect_matches(info, aspect) or (candidate["kind"] == "video" and info["duration"] < clip_seconds):
-                    record["reason"] = "Resolução, proporção ou duração insuficiente."
+                preview = await fetch_preview(candidate.get("preview") or "")
+                verdict = await judge_frame(preview, prompt) if preview else None
+                if verdict and not verdict["approved"]:
+                    record.update(verdict)  # Rejected by its thumbnail: never downloaded.
                 else:
-                    prompt = (f"Avalie o quadro REAL de um material de banco para um vídeo sobre {context['channel']['niche']}. "
-                              f"Tema: {context.get('subject', '')}. Narração deste corte: {chunk}. "
-                              f"Estilo visual e elementos proibidos: {context.get('visual_guide', '')}. "
-                              "Aprove somente se o conteúdo visível corresponder ao assunto concreto deste trecho e ao estilo. "
-                              "Rejeite coincidências superficiais, marcas indesejadas e cenas fora do tema.")
-                    frame = await asyncio.to_thread(sample_frame, path, info["duration"] / 2 if candidate["kind"] == "video" else 0)
-                    verdict = await judge_frame(frame, prompt)
-                    record.update(verdict)
-                    record["status"] = "approved" if verdict["approved"] else "rejected"
-                    record["filename"] = path.name
-                    if record["status"] == "approved" and scene["selected"] is None:
-                        scene["selected"] = record["id"]
-            except (HTTPException, OSError, ValueError, subprocess.SubprocessError) as exc:
+                    path = await download_candidate(candidate, item_id, index, len(scene["candidates"]))
+                    info = await asyncio.to_thread(probe, path)
+                    if info["width"] < 500 or info["height"] < 500 or not aspect_matches(info, aspect) or (candidate["kind"] == "video" and info["duration"] < clip_seconds):
+                        record["reason"] = "Resolução, proporção ou duração insuficiente."
+                    else:
+                        if verdict is None:
+                            frame = await asyncio.to_thread(sample_frame, path, info["duration"] / 2 if candidate["kind"] == "video" else 0)
+                            verdict = await judge_frame(frame, prompt)
+                        record.update(verdict)
+                        record["status"] = "approved" if verdict["approved"] else "rejected"
+                        record["filename"] = path.name
+                        if record["status"] == "approved" and scene["selected"] is None:
+                            scene["selected"] = record["id"]
+            except (HTTPException, OSError, ValueError, subprocess.SubprocessError, httpx.HTTPError) as exc:
                 record["reason"] = str(getattr(exc, "detail", exc))[:500]
             scene["candidates"].append(record)
             if scene["selected"] and considered >= 3:
