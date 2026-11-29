@@ -385,12 +385,24 @@ class GatewayContractTests(unittest.TestCase):
             result = asyncio.run(self.main.validate_provider_key(self.main.ProviderValidation(provider="nvidia", api_key="bad-key")))
         self.assertFalse(result["valid"])
 
+    def test_validate_nvidia_key_does_not_blame_key_for_retired_model(self):
+        from unittest.mock import AsyncMock, patch
+        for status, expected in ((200, True), (403, False), (410, None), (404, None), (500, None)):
+            fake_response = type("FakeResponse", (), {"status_code": status})()
+            with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=fake_response)):
+                result = asyncio.run(self.main.validate_provider_key(self.main.ProviderValidation(provider="nvidia", api_key="key")))
+            self.assertIs(result["valid"], expected, status)
+            if expected is None:
+                self.assertNotIn("rejeitada", result["detail"])
+        self.assertIn(self.main.NVIDIA_DEFAULT_TEXT_MODEL, self.main.NVIDIA_MODEL_IDS)
+        self.assertIn(self.main.NVIDIA_DEFAULT_VISION_MODEL, self.main.NVIDIA_MODEL_IDS)
+
     def test_update_providers_switches_llm_provider_to_nvidia_and_back(self):
         config_dir = self.main.DATA_DIR / "moneyprinter"
         config_dir.mkdir(parents=True, exist_ok=True)
         (config_dir / "config.toml").write_text('llm_provider = "moonshot"\n', encoding="utf-8")
         response = asyncio.run(self.main.update_providers(self.main.ProviderCredentials(
-            llm_provider="nvidia", nvidia_api_key="nv-secret", nvidia_text_model="moonshotai/kimi-k3",
+            llm_provider="nvidia", nvidia_api_key="nv-secret", nvidia_text_model="moonshotai/kimi-k3.1-pro",
         )))
         self.assertEqual(response["llm_provider"], "nvidia")
         self.assertNotIn("nv-secret", str(response))
@@ -398,7 +410,7 @@ class GatewayContractTests(unittest.TestCase):
         self.assertIn('llm_provider = "openai"', written)
         self.assertIn('openai_api_key = "nv-secret"', written)
         self.assertIn(f'openai_base_url = "{self.main.NVIDIA_BASE_URL}"', written)
-        self.assertIn('openai_model_name = "moonshotai/kimi-k3"', written)
+        self.assertIn('openai_model_name = "moonshotai/kimi-k3.1-pro"', written)
         self.assertTrue(response["restart_required"])
         self.assertTrue(response["turbo_pending_restart"])
 
@@ -413,10 +425,10 @@ class GatewayContractTests(unittest.TestCase):
             'cockpit_llm_provider = "nvidia"\nllm_provider = "openai"\nnvidia_api_key = "nv-secret"\n'
             'nvidia_text_model = "z-ai/glm-5.3"\nopenai_model_name = "z-ai/glm-5.3"\n', encoding="utf-8",
         )
-        response = asyncio.run(self.main.update_providers(self.main.ProviderCredentials(nvidia_text_model="moonshotai/kimi-k3")))
+        response = asyncio.run(self.main.update_providers(self.main.ProviderCredentials(nvidia_text_model="moonshotai/kimi-k3.1-pro")))
         written = (config_dir / "config.toml").read_text(encoding="utf-8")
-        self.assertIn('nvidia_text_model = "moonshotai/kimi-k3"', written)
-        self.assertIn('openai_model_name = "moonshotai/kimi-k3"', written)
+        self.assertIn('nvidia_text_model = "moonshotai/kimi-k3.1-pro"', written)
+        self.assertIn('openai_model_name = "moonshotai/kimi-k3.1-pro"', written)
         self.assertTrue(response["turbo_pending_restart"])
 
     def test_update_nvidia_model_rejects_unapproved_identifier(self):
@@ -434,7 +446,7 @@ class GatewayContractTests(unittest.TestCase):
         (config_dir / "config.toml").write_text(
             'cockpit_llm_provider = "moonshot"\nllm_provider = "moonshot"\nnvidia_api_key = "nv-secret"\n', encoding="utf-8",
         )
-        response = asyncio.run(self.main.update_providers(self.main.ProviderCredentials(nvidia_text_model="moonshotai/kimi-k3")))
+        response = asyncio.run(self.main.update_providers(self.main.ProviderCredentials(nvidia_text_model="moonshotai/kimi-k3.1-pro")))
         self.assertFalse(response["restart_required"])
         self.assertFalse(response["turbo_pending_restart"])
 
@@ -442,9 +454,9 @@ class GatewayContractTests(unittest.TestCase):
         from unittest.mock import AsyncMock, patch
         config_dir = self.main.DATA_DIR / "moneyprinter"
         config_dir.mkdir(parents=True, exist_ok=True)
-        (config_dir / "config.toml").write_text('nvidia_api_key = "nv-secret"\nnvidia_text_model = "moonshotai/kimi-k3"\n', encoding="utf-8")
+        (config_dir / "config.toml").write_text('nvidia_api_key = "nv-secret"\nnvidia_text_model = "moonshotai/kimi-k3.1-pro"\n', encoding="utf-8")
         self.main._nvidia_catalog_cache.clear()
-        response = type("R", (), {"status_code": 200, "json": lambda self: {"data": [{"id": "moonshotai/kimi-k3"}, {"id": "unrelated/model"}]}})()
+        response = type("R", (), {"status_code": 200, "json": lambda self: {"data": [{"id": "moonshotai/kimi-k3.1-pro"}, {"id": "unrelated/model"}]}})()
         with patch("httpx.AsyncClient.get", new=AsyncMock(return_value=response)) as get:
             first = asyncio.run(self.main.nvidia_model_catalog())
             second = asyncio.run(self.main.nvidia_model_catalog())
@@ -452,10 +464,10 @@ class GatewayContractTests(unittest.TestCase):
         self.assertEqual([model["id"] for model in first["models"]], [model["id"] for model in self.main.NVIDIA_MODELS])
         self.assertTrue(first["models"][0]["available"])
         self.assertFalse(first["models"][1]["available"])
-        self.assertEqual(second["selected_model"], "moonshotai/kimi-k3")
+        self.assertEqual(second["selected_model"], "moonshotai/kimi-k3.1-pro")
 
     def test_nvidia_profiles_and_test_request_are_model_specific(self):
-        kimi = self.main.nvidia_chat_body("moonshotai/kimi-k3", "oi", "json")
+        kimi = self.main.nvidia_chat_body("moonshotai/kimi-k3.1-pro", "oi", "json")
         nemotron = self.main.nvidia_chat_body("nvidia/nemotron-3.5-lightning-30b-a3b", "oi", "script")
         glm = self.main.nvidia_chat_body("z-ai/glm-5.3-flash", "oi", "outline")
         self.assertEqual((kimi["temperature"], kimi["reasoning_effort"], kimi["max_tokens"]), (1, "max", 2048))
@@ -463,7 +475,7 @@ class GatewayContractTests(unittest.TestCase):
         self.assertEqual(nemotron["reasoning_budget"], 8192)
         self.assertEqual((glm["temperature"], glm["top_p"], glm["max_tokens"]), (0.5, 1, 4096))
         self.assertFalse(kimi["stream"])
-        fast_kimi = self.main.nvidia_chat_body("moonshotai/kimi-k3", "oi", "script", max_tokens=1200, fast_script=True)
+        fast_kimi = self.main.nvidia_chat_body("moonshotai/kimi-k3.1-pro", "oi", "script", max_tokens=1200, fast_script=True)
         fast_nemotron = self.main.nvidia_chat_body("nvidia/nemotron-3.5-lightning-30b-a3b", "oi", "script", max_tokens=1200, fast_script=True)
         diffusiongemma = self.main.nvidia_chat_body("google/diffusiongemma-26b-a4b-it", "oi", "script")
         diffusiongemma_json = self.main.nvidia_chat_body("google/diffusiongemma-26b-a4b-it", "oi", "json")
@@ -479,7 +491,7 @@ class GatewayContractTests(unittest.TestCase):
         (config_dir / "config.toml").write_text('nvidia_api_key = "nv-secret"\n', encoding="utf-8")
         response = type("R", (), {"status_code": 200})()
         with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=response)) as post:
-            result = asyncio.run(self.main.test_nvidia_model(self.main.NvidiaModelTest(model="moonshotai/kimi-k3")))
+            result = asyncio.run(self.main.test_nvidia_model(self.main.NvidiaModelTest(model="moonshotai/kimi-k3.1-pro")))
         self.assertTrue(result["ok"])
         self.assertNotIn("nv-secret", str(result))
         self.assertEqual(post.call_args.kwargs["json"]["max_tokens"], 16)
@@ -491,7 +503,7 @@ class GatewayContractTests(unittest.TestCase):
         config_dir.mkdir(parents=True, exist_ok=True)
         (config_dir / "config.toml").write_text('nvidia_api_key = "nv-secret"\n', encoding="utf-8")
         with patch("httpx.AsyncClient.post", new=AsyncMock(side_effect=asyncio.TimeoutError)):
-            result = asyncio.run(self.main.test_nvidia_model(self.main.NvidiaModelTest(model="moonshotai/kimi-k3")))
+            result = asyncio.run(self.main.test_nvidia_model(self.main.NvidiaModelTest(model="moonshotai/kimi-k3.1-pro")))
         self.assertFalse(result["ok"])
         self.assertIn("30 segundos", result["detail"])
 

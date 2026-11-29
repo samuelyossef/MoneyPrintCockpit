@@ -180,8 +180,8 @@ class NvidiaModelTest(BaseModel):
 
 MOONSHOT_ENDPOINTS = {"china": "https://api.moonshot.cn/v1", "global": "https://api.moonshot.ai/v1"}
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
-NVIDIA_DEFAULT_TEXT_MODEL = "moonshotai/kimi-k3"
-NVIDIA_DEFAULT_VISION_MODEL = "google/diffusiongemma-26b-a4b-it"
+NVIDIA_DEFAULT_TEXT_MODEL = "moonshotai/kimi-k3.1-pro"
+NVIDIA_DEFAULT_VISION_MODEL = "moonshotai/kimi-k3.1-pro"
 NVIDIA_DEFAULT_IMAGE_MODEL = "black-forest-labs/flux.1-schnell"
 NVIDIA_GENAI_BASE_URL = "https://ai.api.nvidia.com/v1/genai"
 NVIDIA_CATALOG_CACHE_SECONDS = 600
@@ -197,7 +197,7 @@ NVIDIA_GENERATION_READ_TIMEOUT_SECONDS = 300
 # heterogeneous catalog.  Some catalog entries are embedding, image, or base
 # models and would fail in the text-generation flows that call /chat/completions.
 NVIDIA_MODELS: tuple[dict[str, Any], ...] = (
-    {"id": "moonshotai/kimi-k3", "label": "Kimi K3", "provider": "Moonshot AI",
+    {"id": "moonshotai/kimi-k3.1-pro", "label": "Kimi K3.1 Pro", "provider": "Moonshot AI",
      "description": "Raciocínio avançado e contexto longo.", "capabilities": {"text": True, "image": True, "reasoning": True, "streaming": True}},
     {"id": "z-ai/glm-5.3", "label": "GLM 5.3", "provider": "Z.ai",
      "description": "Equilibrado para roteiros, JSON e tarefas gerais.", "capabilities": {"text": True, "image": False, "reasoning": True, "streaming": True}},

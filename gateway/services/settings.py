@@ -131,7 +131,7 @@ def nvidia_chat_body(
         "max_tokens": max_tokens if max_tokens is not None else m.NVIDIA_TASK_TOKEN_LIMITS[task],
         "stream": False,
     }
-    if model == "moonshotai/kimi-k3":
+    if model == "moonshotai/kimi-k3.1-pro":
         body.update({"temperature": 1, "reasoning_effort": "medium" if fast_script else "max"})
     elif model in {"z-ai/glm-5.3", "z-ai/glm-5.3-flash"}:
         body.update({"temperature": 0.5, "top_p": 1})

@@ -675,7 +675,7 @@
         const uploadUser = body.querySelector("#cfgUploadPostUser"); if (uploadUser && uploadUser.value) credentials.upload_post_username = uploadUser.value;
         const moonshotModel = body.querySelector("#cfgMoonshotModel"); if (moonshotModel && moonshotModel.value) credentials.moonshot_model_name = moonshotModel.value;
         const nvidiaTextModel = body.querySelector("#cfgNvidiaTextModel");
-        if (nvidiaTextModel && nvidiaTextModel.value !== ((window.CK.__providers && window.CK.__providers.nvidia_text_model) || "moonshotai/kimi-k3")) credentials.nvidia_text_model = nvidiaTextModel.value;
+        if (nvidiaTextModel && nvidiaTextModel.value !== ((window.CK.__providers && window.CK.__providers.nvidia_text_model) || "moonshotai/kimi-k3.1-pro")) credentials.nvidia_text_model = nvidiaTextModel.value;
         // A <select> always has a value, unlike the text fields above - only send it when it actually changed,
         // so saving unrelated settings doesn't needlessly re-trigger the "restart the container" notice.
         const providerSelect = body.querySelector("#cfgLlmProvider");

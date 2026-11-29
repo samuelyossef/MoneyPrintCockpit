@@ -123,7 +123,14 @@ async def validate_provider_key(input: m.ProviderValidation) -> dict[str, Any]:
                     f"{m.NVIDIA_BASE_URL}/chat/completions", headers={"Authorization": f"Bearer {input.api_key}"},
                     json={"model": m.NVIDIA_DEFAULT_TEXT_MODEL, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 1},
                 )
-                return {"valid": response.status_code == 200, "detail": None if response.status_code == 200 else "Chave rejeitada pela NVIDIA."}
+                if response.status_code == 200:
+                    return {"valid": True, "detail": None}
+                if response.status_code in {401, 403}:
+                    return {"valid": False, "detail": "Chave rejeitada pela NVIDIA."}
+                # NIM answers 404/410 for a retired model before it checks the key.
+                if response.status_code in {404, 410}:
+                    return {"valid": None, "detail": f"O modelo de teste {m.NVIDIA_DEFAULT_TEXT_MODEL} foi retirado pela NVIDIA; a chave não pôde ser verificada."}
+                return {"valid": None, "detail": f"Não foi possível verificar a chave na NVIDIA (HTTP {response.status_code}). Tente novamente."}
             if input.provider == "pexels":
                 # A common query string like "test" gets served from Cloudflare's edge
                 # cache regardless of the Authorization header, making every key look
