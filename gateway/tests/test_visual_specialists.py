@@ -15,7 +15,6 @@ class VisualSpecialistsTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         main.DATA_DIR = Path(self.temp.name)
         main.DATABASE = main.DATA_DIR / "cockpit.sqlite3"
-        main.ADMIN_FILE = main.DATA_DIR / "secrets" / "admin.json"
         main.initialize_database()
 
     def tearDown(self):

@@ -252,6 +252,32 @@ def function_config(function: str) -> tuple[str, str, str, str]:
     return provider, base_url, m.config_value(f"{provider}_api_key"), model or defaults.get((function, provider), "")
 
 
+async def moonshot_model_catalog() -> dict[str, Any]:
+    """Lists models from the configured Moonshot/Kimi endpoint when a key exists."""
+    key, base_url, selected = m.moonshot_config()
+    catalog_status = "not_configured" if not key else "unavailable"
+    models: list[dict[str, Any]] = []
+    checked_at = m.now()
+    if key:
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(10)) as client:
+                response = await client.get(f"{base_url}/models", headers={"Authorization": f"Bearer {key}"})
+            if response.status_code == 200:
+                data = response.json().get("data", [])
+                ids = [str(item.get("id")) for item in data if isinstance(item, dict) and item.get("id")]
+                if selected and selected not in ids:
+                    ids.insert(0, selected)
+                models = [{"id": mid, "label": mid, "provider": "Moonshot", "description": "", "capabilities": {"text": True}, "available": True} for mid in ids]
+                catalog_status = "available"
+            elif response.status_code in {401, 403}:
+                catalog_status = "unauthorized"
+        except (httpx.HTTPError, ValueError, TypeError):
+            catalog_status = "unavailable"
+    if selected and not any(model["id"] == selected for model in models):
+        models.insert(0, {"id": selected, "label": selected, "provider": "Moonshot", "description": "", "capabilities": {"text": True}, "available": None})
+    return {"models": models, "catalog_status": catalog_status, "checked_at": checked_at, "selected_model": selected, "base_url": base_url}
+
+
 def nvidia_chat_body(
     model: str,
     prompt: str,
@@ -260,7 +286,7 @@ def nvidia_chat_body(
     max_tokens: int | None = None,
     fast_script: bool = False,
 ) -> dict[str, Any]:
-    """Builds only the parameters documented for each supported NIM model."""
+    """Chat body for any routed NVIDIA model; known ids get tuned params."""
     model = m.nvidia_model_or_422(model)
     body: dict[str, Any] = {
         "model": model,
@@ -285,6 +311,9 @@ def nvidia_chat_body(
         # prose, but turn it off for JSON contracts.
         body.update({"temperature": 1, "top_p": 0.95,
                      "chat_template_kwargs": {"enable_thinking": task != "json"}})
+    else:
+        # ponytail: generic OpenAI-compatible defaults; per-model tuning if a profile fails in prod
+        body.update({"temperature": 0.7})
     return body
 
 

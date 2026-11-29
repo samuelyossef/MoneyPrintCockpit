@@ -15,7 +15,6 @@ class GatewayContractTests(unittest.TestCase):
         self.main = main
         self.main.DATA_DIR = Path(self.temporary.name)
         self.main.DATABASE = self.main.DATA_DIR / "cockpit.sqlite3"
-        self.main.ADMIN_FILE = self.main.DATA_DIR / "secrets" / "admin.json"
         self.main.RETRY_BASE_SECONDS = 0
         self.main.initialize_database()
 
@@ -206,35 +205,47 @@ class GatewayContractTests(unittest.TestCase):
         self.assertNotIn("unknown", payload)
         self.assertTrue(warnings)
 
-    def test_auth_helpers_store_only_pbkdf2_digest(self):
-        digest = self.main.password_hash("senha segura de teste")
-        self.assertTrue(self.main.verify_password("senha segura de teste", {"name": "Admin", "email": "a@b.test", **digest}))
-        self.assertFalse(self.main.verify_password("outra senha", {"name": "Admin", "email": "a@b.test", **digest}))
+    def test_local_runtime_opens_without_user_login_and_keeps_csrf(self):
+        import httpx
 
-    def test_password_rotation_invalidates_existing_session(self):
-        initial = {"name": "Admin", "email": "a@b.test", **self.main.password_hash("senha antiga")}
-        self.main.ADMIN_FILE.parent.mkdir(parents=True, exist_ok=True)
-        self.main.ADMIN_FILE.write_text(json.dumps(initial), encoding="utf-8")
-        token = "session-de-teste"
-        with self.main.database() as db:
-            db.execute(
-                "INSERT INTO sessions(token_hash, csrf_token, admin_version, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (self.main.session_token_hash(token), "csrf", self.main.admin_session_version(initial), self.main.now(), "2099-01-01T00:00:00+00:00", self.main.now()),
-            )
-        request = type("Request", (), {"cookies": {"cockpit_session": token}})()
-        self.assertIsNotNone(self.main.session_from_request(request))
+        async def scenario():
+            transport = httpx.ASGITransport(app=self.main.app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                bootstrap = await client.get("/api/runtime/bootstrap")
+                projects = await client.get("/api/projects")
+                legacy_login = await client.get("/Login.html")
+                old_session = await client.get("/api/auth/session")
+                token = bootstrap.json()["csrf_token"]
+                missing_csrf = await client.post("/api/projects", json={"name": "Sem token"})
+                valid_mutation = await client.post(
+                    "/api/projects",
+                    json={"name": "Projeto local"},
+                    headers={"X-CSRF-Token": token},
+                )
+                removed_login = await client.post(
+                    "/api/auth/login",
+                    json={"email": "admin@local.invalid", "password": "sem-login"},
+                    headers={"X-CSRF-Token": token},
+                )
+                return bootstrap, projects, legacy_login, old_session, missing_csrf, valid_mutation, removed_login
 
-        rotated = {"name": "Admin", "email": "a@b.test", **self.main.password_hash("senha nova")}
-        self.main.ADMIN_FILE.write_text(json.dumps(rotated), encoding="utf-8")
-        self.assertIsNone(self.main.session_from_request(request))
+        bootstrap, projects, legacy_login, old_session, missing_csrf, valid_mutation, removed_login = asyncio.run(scenario())
+        self.assertEqual(bootstrap.status_code, 200)
+        self.assertEqual(bootstrap.json()["mode"], "local")
+        self.assertTrue(bootstrap.json()["csrf_token"])
+        self.assertEqual(projects.status_code, 200)
+        self.assertEqual(legacy_login.status_code, 302)
+        self.assertEqual(legacy_login.headers["location"], "/")
+        self.assertEqual(old_session.status_code, 404)
+        self.assertEqual(missing_csrf.status_code, 403)
+        self.assertEqual(valid_mutation.status_code, 201)
+        self.assertIn(removed_login.status_code, {404, 405})
 
-    def test_youtube_callback_rejects_session_that_did_not_start_oauth(self):
-        self.main.oauth_flows["state-test"] = (object(), {}, "session-inicial")
+    def test_youtube_callback_rejects_unknown_state(self):
         request = type("Request", (), {})()
-        with patch.object(self.main, "session_from_request", return_value={"token_hash": "sessao-diferente"}):
-            response = self.main.youtube_auth_callback(request, state="state-test")
+        response = self.main.youtube_auth_callback(request, state="unknown-state")
         self.assertEqual(response.status_code, 400)
-        self.assertNotIn("state-test", self.main.oauth_flows)
+        self.assertNotIn("unknown-state", self.main.oauth_flows)
 
     def test_channel_system_prompt_is_migrated_and_returned(self):
         with self.main.database() as db:
@@ -759,6 +770,21 @@ class GatewayContractTests(unittest.TestCase):
         self.assertEqual(get.await_args.kwargs["headers"], {})
         self.assertEqual((catalog["catalog_status"], catalog["models"]), ("unavailable", []))
 
+    def test_moonshot_catalog_lists_provider_models(self):
+        from unittest.mock import AsyncMock, patch
+        config_dir = self.main.DATA_DIR / "moneyprinter"
+        config_dir.mkdir(parents=True, exist_ok=True)
+        (config_dir / "config.toml").write_text(
+            'moonshot_api_key = "mk"\nmoonshot_base_url = "https://api.moonshot.ai/v1"\nmoonshot_model_name = "kimi-k2.5"\n',
+            encoding="utf-8",
+        )
+        response = type("R", (), {"status_code": 200, "json": lambda self: {"data": [{"id": "kimi-k2.5"}, {"id": "moonshot-v1-128k"}]}})()
+        with patch("httpx.AsyncClient.get", new=AsyncMock(return_value=response)):
+            catalog = asyncio.run(self.main.moonshot_model_catalog())
+        self.assertEqual(catalog["catalog_status"], "available")
+        self.assertEqual([model["id"] for model in catalog["models"]], ["kimi-k2.5", "moonshot-v1-128k"])
+        self.assertEqual(catalog["selected_model"], "kimi-k2.5")
+
     def test_nvidia_profiles_and_test_request_are_model_specific(self):
         kimi = self.main.nvidia_chat_body("moonshotai/kimi-k3.1-pro", "oi", "json")
         nemotron = self.main.nvidia_chat_body("nvidia/nemotron-3.5-lightning-30b-a3b", "oi", "script")
@@ -798,7 +824,7 @@ class GatewayContractTests(unittest.TestCase):
         with patch("httpx.AsyncClient.post", new=AsyncMock(side_effect=asyncio.TimeoutError)):
             result = asyncio.run(self.main.test_nvidia_model(self.main.NvidiaModelTest(model="moonshotai/kimi-k3.1-pro")))
         self.assertFalse(result["ok"])
-        self.assertIn("30 segundos", result["detail"])
+        self.assertIn("90 segundos", result["detail"])
 
     def test_update_providers_requires_nvidia_key_before_switching(self):
         from fastapi import HTTPException

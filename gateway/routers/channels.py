@@ -5,7 +5,6 @@ import asyncio
 import html
 import json
 import os
-import secrets
 from typing import Any, AsyncIterator, Literal
 from uuid import UUID, uuid4
 from fastapi import APIRouter, HTTPException, Request
@@ -90,9 +89,6 @@ def youtube_connect(
 ) -> Any:
     from google_auth_oauthlib.flow import Flow
 
-    session = m.session_from_request(request)
-    if not session:
-        raise HTTPException(status_code=401, detail="Sessão inválida ou expirada.")
     if not m.youtube_client_file().is_file():
         return HTMLResponse("<p>Coloque o OAuth client do Google Cloud em <code>runtime/secrets/youtube_client_secret.json</code> e tente de novo.</p>", status_code=409)
     profile = m.normalize_channel_profile({
@@ -115,7 +111,6 @@ def youtube_connect(
         flow,
         {"niche": niche[:200], "system_prompt": system_prompt.strip()[:4000], "publish_privacy": publish_privacy, "video_defaults": video_profile, "visual_guides": guides,
          "persona": persona.strip()[:2000], "visual_style": visual_style.strip()[:1000], "image_source": image_source, "thumbnail_prompt": thumbnail_prompt.strip()[:1000], **profile},
-        session["token_hash"],
     )
     return RedirectResponse(url)
 
@@ -123,12 +118,11 @@ def youtube_connect(
 @router.get("/api/youtube/auth/callback", name="youtube_auth_callback")
 def youtube_auth_callback(request: Request, state: str = "", error: str = "") -> HTMLResponse:
     pending = m.oauth_flows.get(state)
-    session = m.session_from_request(request)
-    if error or not pending or not session or not secrets.compare_digest(pending[2], session["token_hash"]):
+    if error or not pending:
         m.oauth_flows.pop(state, None)
-        return HTMLResponse(f"<p>Autorização do YouTube não concluída: {html.escape(error or 'sessão expirada, tente de novo')}.</p>", status_code=400)
+        return HTMLResponse(f"<p>Autorização do YouTube não concluída: {html.escape(error or 'estado inválido ou expirado, tente de novo')}.</p>", status_code=400)
     m.oauth_flows.pop(state, None)
-    flow, options, _ = pending
+    flow, options = pending
     os.environ.setdefault("OAUTHLIB_INSECURE_TRANSPORT", "1")  # the redirect is plain-http loopback
     flow.fetch_token(authorization_response=str(request.url))
     info = m.youtube_channel_info(flow.credentials)
