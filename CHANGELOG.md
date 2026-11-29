@@ -4,6 +4,12 @@ Mudanças relevantes do MoneyPrinter Cockpit são registradas aqui por versão. 
 
 ## [Unreleased]
 
+- Modelo por função: Texto, Visão, Imagem e Vídeo têm provedor e modelo próprios em Configurações, com listas ao vivo filtradas por função. Uma chave OpenRouter serve às quatro funções.
+  - A curadoria e a revisão passam a usar o modelo de Visão, e não mais o de Texto.
+  - A geração de imagem pode usar o OpenRouter (`/images`).
+  - Nova origem de cenas "Vídeos gerados por IA" (OpenRouter `/videos`, assíncrona).
+  - Funções sem escolha mantêm o comportamento anterior.
+
 - Adiciona o OpenRouter como provedor de IA. Inclui chave validada em `/key` sem gastar créditos e lista de modelos ao vivo, só com modelos que respondem em texto. Gateway, roteiro do Short no Turbo e curadoria visual passam a usar o mesmo modelo. O padrão é `openrouter/auto`.
 - As listas de modelos da NVIDIA são consultadas toda vez que Configurações abre e mostram só os modelos oferecidos no momento. O padrão NVIDIA passa a ser `moonshotai/kimi-k3.1-pro`, porque o `kimi-k3` foi retirado.
 

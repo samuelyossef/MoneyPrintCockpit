@@ -24,7 +24,8 @@ def generation_defaults(format: Literal["long", "short"] | None = None) -> dict[
             "SELECT key, value_json FROM settings WHERE key IN (?, ?)", ("generation-defaults", m.settings_key(format))
         )}
     base = rows.get("generation-defaults", m.default_generation_settings())
-    if base.get("video_source") not in {"pexels", "pixabay", "coverr", "ai_images"} or (base.get("video_source") == "ai_images" and not m.config_value("nvidia_api_key")):
+    source = base.get("video_source")
+    if source not in {"pexels", "pixabay", "coverr", *m.AI_SOURCES} or (source in m.AI_SOURCES and not m.ai_source_ready(source)):
         base = {**base, "video_source": "pexels"}
     if not format:
         return base
@@ -65,12 +66,21 @@ def provider_readiness() -> dict[str, Any]:
         "nvidia_text_model": m._config_string(value, "nvidia_text_model") or m.NVIDIA_DEFAULT_TEXT_MODEL,
         "nvidia_vision_model": m._config_string(value, "nvidia_vision_model") or m.NVIDIA_DEFAULT_VISION_MODEL,
         "nvidia_image_model": m._config_string(value, "nvidia_image_model") or m.NVIDIA_DEFAULT_IMAGE_MODEL,
+        # Provider "" means the function is not set yet (vision then uses the text model; video is off).
+        "functions": {function: {"provider": m._config_string(value, f"{function}_provider") or ("nvidia" if function == "image" else ""),
+                                 "model": m.function_config(function)[3] if (m._config_string(value, f"{function}_provider") or function == "image") else ""}
+                      for function in ("vision", "image", "video")},
     }
 
 
 @router.get("/api/settings/providers/nvidia/models")
 async def list_nvidia_models() -> dict[str, Any]:
     return await m.nvidia_model_catalog()
+
+
+@router.get("/api/settings/models/{function}")
+async def list_function_models(function: Literal["text", "vision", "image", "video"], provider: Literal["nvidia", "openrouter"]) -> dict[str, Any]:
+    return await m.model_catalog(provider, function)
 
 
 @router.get("/api/settings/providers/openrouter/models")
@@ -219,6 +229,18 @@ async def update_providers(input: m.ProviderCredentials) -> dict[str, Any]:
         text = m._toml_set(text, "openrouter_text_model", f'"{m._toml_escape(openrouter_model["id"])}"')
         # Curation runs in the worker, which never reads the catalog: remember image support here.
         text = m._toml_set(text, "openrouter_vision", '"true"' if openrouter_model["capabilities"].get("image") else '"false"')
+    for function in ("vision", "image", "video"):
+        provider, model = getattr(input, f"{function}_provider"), getattr(input, f"{function}_model")
+        if not provider and not model:
+            continue
+        provider = provider or m._config_string(text, f"{function}_provider")
+        if not provider:
+            raise HTTPException(status_code=422, detail="Escolha o provedor antes do modelo.")
+        if model:
+            m.function_model_or_422(provider, function, model)
+        text = m._toml_set(text, f"{function}_provider", f'"{provider}"')
+        # A new provider without a model starts on that provider's default instead of a foreign id.
+        text = m._toml_set(text, f"{function}_model", f'"{m._toml_escape(model or "")}"')
     if input.llm_provider:
         text = m._toml_set(text, "cockpit_llm_provider", f'"{input.llm_provider}"')
         if input.llm_provider == "moonshot":

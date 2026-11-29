@@ -230,7 +230,12 @@ def inspect_audio(path: Path) -> dict[str, Any]:
 
 def vision_model() -> tuple[str, str, str]:
     m = main_module()
-    provider, base_url, key, model = m.llm_config()
+    provider, base_url, key, model = m.function_config("vision")
+    if m.config_value("vision_provider"):
+        # Chosen in the Visão function: its catalog only lists models that accept images.
+        if not key or not model:
+            raise HTTPException(status_code=409, detail="Configure a chave do provedor e o modelo da função Visão em Configurações.")
+        return base_url, key, model
     if not key:
         raise HTTPException(status_code=409, detail="Configure a chave do provedor de IA selecionado antes da curadoria visual.")
     if provider == "nvidia":
@@ -361,28 +366,31 @@ async def curate_scene(item_id: str, index: int, chunk: str, query: str, context
     aspect, clip_seconds = settings["video_aspect"], float(settings["video_clip_duration"])
     scene = {"index": index, "narration": chunk, "query": query, "expected": chunk, "candidates": [], "selected": None}
     seen = set(excluded_ids or set())
-    if settings.get("video_source") == "ai_images":
-        from gateway.services.visuals import generate_image
+    if settings.get("video_source") in {"ai_images", "ai_video"}:
+        from gateway.services.visuals import generate_image, generate_video
 
+        video = settings["video_source"] == "ai_video"
+        kind = "video" if video else "image"
+        provider = main_module().function_config(kind)[0]
         width, height = (768, 1344) if aspect == "9:16" else (1344, 768)
         prompt = (
-            f"Create a coherent cinematic illustration for a video about {context.get('subject', '')}. "
+            f"Create a coherent cinematic {'video clip' if video else 'illustration'} for a video about {context.get('subject', '')}. "
             f"Show this narration literally and clearly: {chunk}. "
             f"Visual style: {context.get('visual_guide', '') or 'cinematic editorial illustration'}. "
             "No text, letters, logos, watermarks, borders, or split panels."
         )
-        image = await generate_image(prompt, width, height)
-        path = material_root(item_id) / f"scene{index:03d}option0.jpg"
+        data = await generate_video(prompt, clip_seconds, aspect) if video else await generate_image(prompt, width, height)
+        path = material_root(item_id) / f"scene{index:03d}option0.{'mp4' if video else 'jpg'}"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(image)
+        path.write_bytes(data)
         info = await asyncio.to_thread(probe, path)
         record = {
-            "id": f"nvidia-image-{index}", "provider": "nvidia", "kind": "image", "status": "rejected",
+            "id": f"{provider}-{kind}-{index}", "provider": provider, "kind": kind, "status": "rejected",
             "width": info["width"], "height": info["height"], "duration": clip_seconds,
             "query": query, "filename": path.name,
         }
         if info["width"] < 500 or info["height"] < 500 or not aspect_matches(record, aspect):
-            record["reason"] = "A imagem gerada não atende à resolução ou proporção exigida."
+            record["reason"] = f"{'O vídeo gerado' if video else 'A imagem gerada'} não atende à resolução ou proporção exigida."
         else:
             frame = await asyncio.to_thread(sample_frame, path)
             verdict = await judge_frame(

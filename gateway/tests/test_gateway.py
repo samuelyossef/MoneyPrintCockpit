@@ -337,6 +337,10 @@ class GatewayContractTests(unittest.TestCase):
             "nvidia_text_model": self.main.NVIDIA_DEFAULT_TEXT_MODEL,
             "nvidia_vision_model": self.main.NVIDIA_DEFAULT_VISION_MODEL,
             "nvidia_image_model": self.main.NVIDIA_DEFAULT_IMAGE_MODEL,
+            # Nothing chosen yet: vision follows the text model, image keeps NVIDIA FLUX, video is off.
+            "functions": {"vision": {"provider": "", "model": ""},
+                          "image": {"provider": "nvidia", "model": self.main.NVIDIA_DEFAULT_IMAGE_MODEL},
+                          "video": {"provider": "", "model": ""}},
         })
         self.assertTrue(response["restart_required"])
         self.assertTrue(response["turbo_pending_restart"])
@@ -461,6 +465,133 @@ class GatewayContractTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as no_vision:
             visual_specialists.vision_model()
         self.assertEqual(no_vision.exception.status_code, 409)
+
+    def _openrouter_catalogs(self):
+        """Fake OpenRouter catalogs: /models (text+vision), /images/models and /videos/models."""
+        import httpx
+        from unittest.mock import AsyncMock, patch
+        listings = {
+            "/models": [
+                {"id": "acme/writer", "name": "Writer", "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]}},
+                {"id": "acme/eyes", "name": "Eyes", "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text"]}},
+            ],
+            "/images/models": [{"id": "acme/painter", "name": "Painter"}],
+            "/videos/models": [{"id": "acme/director", "name": "Director", "supported_durations": [4, 8],
+                                "supported_aspect_ratios": ["9:16", "16:9"], "supported_resolutions": ["720p", "1080p"]}],
+        }
+
+        async def get(url, *args, **kwargs):
+            path = url.split("/api/v1", 1)[1]
+            return httpx.Response(200, json={"data": listings[path]})
+        return patch("httpx.AsyncClient.get", new=AsyncMock(side_effect=get))
+
+    def _openrouter_config(self, extra=""):
+        config_dir = self.main.DATA_DIR / "moneyprinter"
+        config_dir.mkdir(parents=True, exist_ok=True)
+        (config_dir / "config.toml").write_text('openrouter_api_key = "sk-or-secret"\nllm_provider = "moonshot"\n' + extra, encoding="utf-8")
+        self.addCleanup(self.main._openrouter_catalog_cache.clear)
+        return config_dir / "config.toml"
+
+    def test_function_catalogs_list_only_models_that_serve_each_function(self):
+        self._openrouter_config()
+        with self._openrouter_catalogs():
+            catalogs = {function: asyncio.run(self.main.model_catalog("openrouter", function)) for function in ("text", "vision", "image", "video")}
+        self.assertEqual({function: [model["id"] for model in catalog["models"]] for function, catalog in catalogs.items()}, {
+            "text": ["acme/eyes", "acme/writer"], "vision": ["acme/eyes"], "image": ["acme/painter"], "video": ["acme/director"],
+        })
+        self.assertEqual(catalogs["video"]["models"][0]["supported_durations"], [4, 8])
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException):
+            asyncio.run(self.main.model_catalog("nvidia", "video"))
+
+    def test_one_openrouter_key_serves_four_functions_with_four_models(self):
+        import base64
+        import httpx
+        from unittest.mock import AsyncMock, patch
+        config = self._openrouter_config()
+        with self._openrouter_catalogs():
+            for function in ("text", "vision", "image", "video"):
+                asyncio.run(self.main.model_catalog("openrouter", function))
+        asyncio.run(self.main.update_providers(self.main.ProviderCredentials(
+            llm_provider="openrouter", openrouter_text_model="acme/writer",
+            vision_provider="openrouter", vision_model="acme/eyes",
+            image_provider="openrouter", image_model="acme/painter",
+            video_provider="openrouter", video_model="acme/director",
+        )))
+        self.assertEqual({function: self.main.function_config(function)[3] for function in ("text", "vision", "image", "video")},
+                         {"text": "acme/writer", "vision": "acme/eyes", "image": "acme/painter", "video": "acme/director"})
+        self.assertTrue(all(self.main.function_config(function)[2] == "sk-or-secret" for function in ("text", "vision", "image", "video")))
+        self.assertIn('openai_model_name = "acme/writer"', config.read_text(encoding="utf-8"))
+        readiness = self.main.provider_readiness()
+        self.assertEqual(readiness["functions"]["video"], {"provider": "openrouter", "model": "acme/director"})
+        self.assertNotIn("sk-or-secret", json.dumps(readiness))
+        # Curation judges frames with the Visão model, not the text model.
+        from gateway import visual_specialists
+        self.assertEqual(visual_specialists.vision_model(), (self.main.OPENROUTER_BASE_URL, "sk-or-secret", "acme/eyes"))
+        # Imagem goes to OpenRouter's image API with the scene's aspect ratio.
+        image = httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(b"jpeg-bytes").decode()}]})
+        with patch.object(self.main, "send_with_retry", new=AsyncMock(return_value=image)) as sent:
+            self.assertEqual(asyncio.run(self.main.generate_image("a cat", 768, 1344)), b"jpeg-bytes")
+        self.assertTrue(sent.await_args.args[2].endswith("/images"))
+        self.assertEqual((sent.await_args.kwargs["json"]["model"], sent.await_args.kwargs["json"]["aspect_ratio"]), ("acme/painter", "9:16"))
+        self.assertTrue(self.main.ai_source_ready("ai_images") and self.main.ai_source_ready("ai_video"))
+
+    def test_generate_video_submits_polls_and_downloads(self):
+        import httpx
+        from unittest.mock import AsyncMock, patch
+        from gateway.services import visuals
+        self._openrouter_config('video_provider = "openrouter"\nvideo_model = "acme/director"\n')
+        states = iter(["pending", "in_progress", "completed"])
+        catalog = {"data": [{"id": "acme/director", "supported_durations": [4, 8], "supported_aspect_ratios": ["9:16"], "supported_resolutions": ["720p"]}]}
+
+        async def get(url, *args, **kwargs):
+            if url.endswith("/videos/models"):
+                return httpx.Response(200, json=catalog)
+            if url.endswith("/content"):
+                return httpx.Response(200, content=b"mp4-bytes")
+            return httpx.Response(200, json={"status": next(states)})
+        post = AsyncMock(return_value=httpx.Response(202, json={"id": "job-1", "status": "pending"}))
+        with patch("httpx.AsyncClient.get", new=AsyncMock(side_effect=get)), patch("httpx.AsyncClient.post", new=post), \
+             patch.object(visuals.asyncio, "sleep", new=AsyncMock()) as slept:
+            self.assertEqual(asyncio.run(visuals.generate_video("waves", 5.2, "9:16")), b"mp4-bytes")
+        self.assertEqual(post.await_args.kwargs["json"], {"model": "acme/director", "prompt": "waves", "duration": 4, "aspect_ratio": "9:16", "resolution": "720p"})
+        self.assertEqual(slept.await_count, 2)
+
+    def test_generate_video_reports_failure_and_timeout(self):
+        import httpx
+        from fastapi import HTTPException
+        from unittest.mock import AsyncMock, patch
+        from gateway.services import visuals
+        self._openrouter_config('video_provider = "openrouter"\nvideo_model = "acme/director"\n')
+        for state, code in (("failed", 502), ("pending", 504)):
+            async def get(url, *args, state=state, **kwargs):
+                return httpx.Response(200, json={"data": []} if url.endswith("/videos/models") else {"status": state, "error": "quota"})
+            with patch("httpx.AsyncClient.get", new=AsyncMock(side_effect=get)), \
+                 patch("httpx.AsyncClient.post", new=AsyncMock(return_value=httpx.Response(202, json={"id": "job-1"}))), \
+                 patch.object(visuals.asyncio, "sleep", new=AsyncMock()), patch.object(visuals, "VIDEO_TIMEOUT_SECONDS", 20):
+                with self.assertRaises(HTTPException) as failed:
+                    asyncio.run(visuals.generate_video("waves", 4, "9:16"))
+            self.assertEqual(failed.exception.status_code, code, state)
+
+    def test_functions_reject_models_their_catalog_does_not_list(self):
+        from fastapi import HTTPException
+        self._openrouter_config()
+        with self._openrouter_catalogs():
+            for function in ("vision", "image", "video"):
+                asyncio.run(self.main.model_catalog("openrouter", function))
+        for credentials in ({"vision_provider": "openrouter", "vision_model": "acme/writer"},  # text-only model is not a vision model
+                            {"image_provider": "openrouter", "image_model": "acme/director"},
+                            {"video_model": "acme/director"}):  # a model without a provider
+            with self.assertRaises(HTTPException) as rejected:
+                asyncio.run(self.main.update_providers(self.main.ProviderCredentials(**credentials)))
+            self.assertEqual(rejected.exception.status_code, 422, credentials)
+
+    def test_unset_functions_keep_the_previous_behavior(self):
+        self._openrouter_config('cockpit_llm_provider = "openrouter"\nopenrouter_text_model = "acme/writer"\n')
+        self.assertEqual(self.main.function_config("vision"), self.main.llm_config())
+        self.assertEqual(self.main.function_config("image")[::3], ("nvidia", self.main.NVIDIA_DEFAULT_IMAGE_MODEL))
+        self.assertEqual(self.main.function_config("video"), ("", "", "", ""))
+        self.assertFalse(self.main.ai_source_ready("ai_video"))
 
     def test_update_providers_switches_llm_provider_to_nvidia_and_back(self):
         config_dir = self.main.DATA_DIR / "moneyprinter"

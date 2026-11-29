@@ -420,7 +420,7 @@ window.CKV = (function () {
   }
   const CH_STATUS = { connected: ["active", "Conectado"], pending: ["pending", "Aguardando login"], expired: ["past_due", "Expirado"] };
   const CH_LANGS = [["pt-BR", "Português (Brasil)"], ["en-US", "English (US)"], ["es-ES", "Español"], ["de-DE", "Deutsch"]];
-  const IMAGE_SOURCES = [["", "Padrão das Configurações"], ["stock", "Banco de imagens (Pexels, Pixabay ou Coverr)"], ["ai_images", "Gerador de imagens da NVIDIA (FLUX.1 Schnell)"]];
+  const IMAGE_SOURCES = [["", "Padrão das Configurações"], ["stock", "Banco de imagens (Pexels, Pixabay ou Coverr)"], ["ai_images", "Imagens geradas por IA (modelo da função Imagem)"], ["ai_video", "Vídeos gerados por IA (modelo da função Vídeo)"]];
   const CH_VOICES = [["pt-BR-FranciscaNeural", "Português (Brasil) — Francisca (F)"], ["pt-BR-AntonioNeural", "Português (Brasil) — Antonio (M)"], ["en-US-JennyNeural", "English (US) — Jenny (F)"], ["en-US-GuyNeural", "English (US) — Guy (M)"], ["es-ES-ElviraNeural", "Español — Elvira (F)"], ["es-ES-AlvaroNeural", "Español — Álvaro (M)"], ["de-DE-KatjaNeural", "Deutsch — Katja (F)"], ["de-DE-ConradNeural", "Deutsch — Conrad (M)"]];
   function chStatus(status) {
     const [dot, label] = CH_STATUS[status] || CH_STATUS.expired;
@@ -1113,6 +1113,43 @@ window.CKV = (function () {
     };
   }
 
+  /* ── Modelo por função (Texto, Visão, Imagem, Vídeo) ─ */
+  const MODEL_FUNCTIONS = [
+    ["text", "Texto", "Roteiros, metadados, estratégia e chat — inclusive o roteiro do Short no Turbo.", [["moonshot", "Kimi (Moonshot)"], ["nvidia", "NVIDIA"], ["openrouter", "OpenRouter"]]],
+    ["vision", "Visão", "Julga as cenas na curadoria e revisa os vídeos prontos. Só aparecem modelos que aceitam imagens.", [["", "Mesmo modelo do Texto"], ["nvidia", "NVIDIA"], ["openrouter", "OpenRouter"]]],
+    ["image", "Imagem", "Gera as cenas quando a origem é \"Imagens geradas por IA\" e as miniaturas.", [["nvidia", "NVIDIA"], ["openrouter", "OpenRouter"]]],
+    ["video", "Vídeo", "Gera clipes quando a origem é \"Vídeos gerados por IA\". Cada clipe é cobrado por segundo no OpenRouter.", [["", "Desativado"], ["openrouter", "OpenRouter"]]],
+  ];
+  const PROVIDER_NAMES = { moonshot: "Moonshot", nvidia: "NVIDIA", openrouter: "OpenRouter" };
+
+  function functionChoice(prov, fn) {
+    if (!prov) return { provider: fn === "text" ? "moonshot" : fn === "image" ? "nvidia" : "", model: "" };
+    if (fn === "text") {
+      const provider = prov.llm_provider || "moonshot";
+      return { provider, model: provider === "nvidia" ? prov.nvidia_text_model : provider === "openrouter" ? prov.openrouter_text_model : prov.moonshot_model || "" };
+    }
+    const saved = (prov.functions || {})[fn] || {};
+    return { provider: saved.provider || "", model: saved.model || "" };
+  }
+
+  function functionModelOptions(catalog, selected) {
+    if (!catalog) return `<option value="">Escolha o provedor ao lado primeiro</option>`;
+    const models = catalog.models || [];
+    // A saved model the provider no longer lists is not offered; the browser then selects the first one.
+    return models.map(model => `<option value="${esc(model.id)}" ${model.id === selected ? "selected" : ""}>${esc(model.label)}${model.capabilities && model.capabilities.image && model.capabilities.text ? " · imagem" : ""}</option>`).join("")
+      || `<option value="">Nenhum modelo disponível</option>`;
+  }
+
+  function functionNote(fn, provider, catalog, selected) {
+    if (!provider) return fn === "vision" ? "Usa o modelo de Texto (precisa aceitar imagens)." : "Escolha um provedor para ativar.";
+    if (fn === "text" && provider === "moonshot") return "Ex.: kimi-k3, kimi-k2.6 — a lista exata depende do plano da sua conta.";
+    const name = PROVIDER_NAMES[provider] || provider;
+    if (!catalog || catalog.catalog_status !== "available") return catalog && catalog.catalog_status === "unauthorized" ? `A ${name} recusou a chave configurada.` : `Não foi possível consultar os modelos da ${name} agora.`;
+    const chosen = (catalog.models || []).find(model => model.id === selected);
+    if (selected && !chosen) return `O modelo salvo (${selected}) saiu da ${name}. Escolha outro e salve.`;
+    return [`${(catalog.models || []).length} modelos disponíveis agora.`, chosen && chosen.description].filter(Boolean).join(" ");
+  }
+
   /* ── Configurações ──────────────────────────── */
   function configuracoes(scope) {
     const tabs = [["ia", "Modelos e IA"], ["video", "Vídeo e Stock"], ["sistema", "Navegador e Sistema"]];
@@ -1123,65 +1160,46 @@ window.CKV = (function () {
       ? `<select class="set-select" id="${opts.id}" style="width:100%">${opts.opts.map(([v, t]) => `<option value="${v}" ${v === val ? "selected" : ""}>${t}</option>`).join("")}</select>`
       : `<input class="np-input" id="${opts && opts.id || ""}" style="width:100%" type="${opts && opts.type || "text"}" value="${esc(val)}" /></div>`}</div>`;
     const prov = D.__providers;
-    // Only what NVIDIA lists right now; no hardcoded fallback, which would bring back retired models.
-    const nvidiaCatalog = D.__nvidiaModels || { models: [] };
-    const nvidiaModels = nvidiaCatalog.models || [];
-    const nvidiaSelected = prov && prov.nvidia_text_model || "moonshotai/kimi-k3.1-pro";
-    const selectedNvidia = nvidiaModels.find(model => model.id === nvidiaSelected) || nvidiaModels[0];
-    const nvidiaCapabilities = selectedNvidia ? ["Texto", selectedNvidia.capabilities && selectedNvidia.capabilities.image ? "Imagem" : "", selectedNvidia.capabilities && selectedNvidia.capabilities.reasoning ? "Raciocínio" : "", selectedNvidia.capabilities && selectedNvidia.capabilities.streaming ? "Streaming" : ""].filter(Boolean).join(" · ") : "";
-    const nvidiaCatalogNote = nvidiaCatalog.catalog_status === "available"
-      ? (nvidiaCatalog.selected_available === false ? `O modelo salvo (${nvidiaSelected}) saiu da NVIDIA. Escolha outro e salve.` : "Catálogo NVIDIA atualizado.")
-      : nvidiaCatalog.catalog_status === "unauthorized" ? "A NVIDIA recusou a chave configurada." : "Não foi possível consultar os modelos da NVIDIA agora.";
-    const openrouterCatalog = D.__openrouterModels || { models: [] };
-    const openrouterModels = openrouterCatalog.models || [];
-    const openrouterSelected = prov && prov.openrouter_text_model || "openrouter/auto";
-    const openrouterNote = openrouterCatalog.catalog_status !== "available" ? "Não foi possível consultar os modelos do OpenRouter agora."
-      : openrouterCatalog.selected_available === false ? `O modelo salvo (${openrouterSelected}) saiu do OpenRouter. Escolha outro e salve.`
-      : `${openrouterModels.length} modelos disponíveis agora. "· imagem" indica os que também servem para a curadoria visual.`;
+    const keyField = (id, label, configured, placeholder, href, linkText) => `
+          <div><label class="dr-sec" style="margin:0 0 7px" for="${id}">${label} ${prov ? tag(!!configured, configured ? "Configurada" : "Não configurada") : ""}</label>
+            <input class="np-input" id="${id}" style="width:100%" type="password" placeholder="${configured ? "•••••••• (deixe em branco para manter)" : placeholder}" autocomplete="off" />
+            <div class="card-note" style="margin-top:6px"><a href="${href}" target="_blank" rel="noopener noreferrer">${linkText} ↗</a></div>
+            <div class="card-note" id="${id}Status" style="margin-top:5px;min-height:14px"></div></div>`;
+    const fnRow = ([fn, label, purpose, providers]) => {
+      const { provider, model } = functionChoice(prov, fn);
+      const catalog = (D.__fnModels || {})[fn];
+      const modelField = fn === "text" && provider === "moonshot"
+        ? `<input class="np-input" id="cfgMoonshotModel" style="width:100%" value="${esc(prov && prov.moonshot_model || "")}" placeholder="kimi-k3 (padrão)" autocomplete="off" aria-label="Modelo Moonshot/Kimi" />`
+        : `<select class="set-select" id="cfgFn_${fn}_model" style="width:100%" aria-label="Modelo de ${label}" ${provider ? "" : "disabled"}>${functionModelOptions(provider ? catalog : null, model)}</select>`;
+      return `
+        <div class="dr-sec" style="margin-top:18px">${label}</div>
+        <div class="card-note" style="margin:4px 0 8px;font-family:inherit">${purpose}</div>
+        <div class="grid2">
+          <div><select class="set-select" id="cfgFn_${fn}_provider" style="width:100%" aria-label="Provedor de ${label}">${providers.map(([value, text]) => `<option value="${value}" ${value === provider ? "selected" : ""}>${text}</option>`).join("")}</select></div>
+          <div>${modelField}
+            <div class="card-note" id="cfgFn_${fn}_note" style="margin-top:6px;font-family:inherit">${esc(functionNote(fn, provider, catalog, model))}</div>
+            ${fn === "text" ? `<button class="btn sm" id="cfgNvidiaTestBtn" type="button" style="margin-top:9px;${provider === "nvidia" ? "" : "display:none"}">Testar modelo</button>
+            <div class="card-note" id="cfgNvidiaTestStatus" style="margin-top:6px;min-height:16px"></div>` : ""}</div>
+        </div>`;
+    };
     const panes = {
       ia: `
-        <div class="dr-sec" style="margin-top:0">Provedor de IA</div>
-        <div class="card-note" style="margin:6px 0 14px;font-family:inherit">Usado para roteiro, metadados, palavras-chave, estratégia e recomendações — inclusive o roteiro do Short, escrito pelo Turbo.</div>
-        ${field("Provedor de IA", prov && prov.llm_provider || "moonshot", { select: true, id: "cfgLlmProvider", opts: [["moonshot", "Kimi (Moonshot)"], ["nvidia", "NVIDIA"], ["openrouter", "OpenRouter"]] })}
-        <div class="dr-sec" style="margin-top:20px">Kimi (Moonshot)</div>
+        <div class="dr-sec" style="margin-top:0">Chaves de acesso</div>
+        <div class="card-note" style="margin:6px 0 12px;font-family:inherit">Uma chave por provedor. A mesma chave serve a todas as funções em que você escolher aquele provedor.</div>
         <div class="grid2">
-          <div><label class="dr-sec" style="margin:0 0 7px">Chave Moonshot/Kimi ${prov ? tag(!!prov.moonshot, prov.moonshot ? "Configurada" : "Não configurada") : ""}</label>
-            <input class="np-input" id="cfgMoonshotKey" style="width:100%" type="password" placeholder="${prov && prov.moonshot ? "•••••••• (deixe em branco para manter)" : "sk-..."}" autocomplete="off" />
-            <div class="card-note" style="margin-top:6px"><a href="https://platform.kimi.ai/" target="_blank" rel="noopener noreferrer">Obter chave da API Kimi (Moonshot) ↗</a></div>
-            <div class="card-note" id="cfgMoonshotKeyStatus" style="margin-top:5px;min-height:14px"></div></div>
-          <div><label class="dr-sec" style="margin:0 0 7px">Modelo Moonshot/Kimi</label>
-            <input class="np-input" id="cfgMoonshotModel" style="width:100%" value="${esc(prov && prov.moonshot_model || "")}" placeholder="kimi-k3 (padrão)" autocomplete="off" />
-            <div class="card-note" style="margin-top:6px;font-family:inherit">Ex.: kimi-k3, kimi-k2.6 — a lista exata depende do plano da sua conta.</div></div>
+          ${keyField("cfgMoonshotKey", "Chave Moonshot/Kimi", prov && prov.moonshot, "sk-...", "https://platform.kimi.ai/", "Obter chave da API Kimi (Moonshot)")}
+          ${keyField("cfgNvidiaKey", "Chave NVIDIA", prov && prov.nvidia, "nvapi-...", "https://build.nvidia.com/explore", "Obter chave da API NVIDIA")}
+          ${keyField("cfgOpenrouterKey", "Chave OpenRouter", prov && prov.openrouter, "sk-or-...", "https://openrouter.ai/settings/keys", "Obter chave do OpenRouter")}
         </div>
-        <div class="dr-sec" style="margin-top:20px">NVIDIA</div>
-        <div class="grid2">
-          <div><label class="dr-sec" style="margin:0 0 7px">Chave NVIDIA ${prov ? tag(!!prov.nvidia, prov.nvidia ? "Configurada" : "Não configurada") : ""}</label>
-            <input class="np-input" id="cfgNvidiaKey" style="width:100%" type="password" placeholder="${prov && prov.nvidia ? "•••••••• (deixe em branco para manter)" : "nvapi-..."}" autocomplete="off" />
-            <div class="card-note" style="margin-top:6px"><a href="https://build.nvidia.com/explore" target="_blank" rel="noopener noreferrer">Obter chave da API NVIDIA ↗</a></div>
-            <div class="card-note" id="cfgNvidiaKeyStatus" style="margin-top:5px;min-height:14px"></div></div>
-          <div><label class="dr-sec" style="margin:0 0 7px">Modelo de texto</label>
-            <select class="set-select" id="cfgNvidiaTextModel" style="width:100%">${nvidiaModels.map(model => `<option value="${esc(model.id)}" ${model.id === nvidiaSelected ? "selected" : ""} ${model.available === false && model.id !== nvidiaSelected ? "disabled" : ""}>${esc(model.label)} — ${esc(model.provider)}${model.available === false ? " (indisponível)" : ""}</option>`).join("")}</select>
-            <div class="card-note" id="cfgNvidiaModelInfo" style="margin-top:6px;font-family:inherit">${esc(selectedNvidia && selectedNvidia.description || "")}${nvidiaCapabilities ? ` ${esc(nvidiaCapabilities)}.` : ""}</div>
-            <div class="card-note" id="cfgNvidiaCatalogStatus" style="margin-top:4px;font-family:inherit">${esc(nvidiaCatalogNote)}</div>
-            <button class="btn sm" id="cfgNvidiaTestBtn" type="button" style="margin-top:9px">Testar modelo</button>
-            <div class="card-note" id="cfgNvidiaTestStatus" style="margin-top:6px;min-height:16px"></div></div>
-        </div>
-        <div class="dr-sec" style="margin-top:20px">OpenRouter</div>
-        <div class="grid2">
-          <div><label class="dr-sec" style="margin:0 0 7px">Chave OpenRouter ${prov ? tag(!!prov.openrouter, prov.openrouter ? "Configurada" : "Não configurada") : ""}</label>
-            <input class="np-input" id="cfgOpenrouterKey" style="width:100%" type="password" placeholder="${prov && prov.openrouter ? "•••••••• (deixe em branco para manter)" : "sk-or-..."}" autocomplete="off" />
-            <div class="card-note" style="margin-top:6px"><a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">Obter chave do OpenRouter ↗</a></div>
-            <div class="card-note" id="cfgOpenrouterKeyStatus" style="margin-top:5px;min-height:14px"></div></div>
-          <div><label class="dr-sec" style="margin:0 0 7px" for="cfgOpenrouterTextModel">Modelo</label>
-            <select class="set-select" id="cfgOpenrouterTextModel" style="width:100%">${openrouterModels.map(model => `<option value="${esc(model.id)}" ${model.id === openrouterSelected ? "selected" : ""}>${esc(model.label)}${model.capabilities && model.capabilities.image ? " · imagem" : ""}</option>`).join("")}</select>
-            <div class="card-note" style="margin-top:6px;font-family:inherit">${esc(openrouterNote)}</div></div>
-        </div>
-        <div class="card-note" style="margin-top:10px;font-family:inherit">Salvar aplica o modelo imediatamente ao Gateway. O roteiro do Short no Turbo exige reinício após salvar: <code>docker compose restart moneyprinterturbo</code>.</div>`,
+        <div class="dr-sec" style="margin-top:22px">Modelo de cada função</div>
+        <div class="card-note" style="margin:6px 0 0;font-family:inherit">Cada função tem seu provedor e seu modelo. As listas vêm do provedor toda vez que esta tela abre e mostram só os modelos que servem para aquela função.</div>
+        ${MODEL_FUNCTIONS.map(fnRow).join("")}
+        <div class="card-note" style="margin-top:14px;font-family:inherit">Salvar aplica os modelos imediatamente ao Gateway. O roteiro do Short no Turbo usa o modelo de Texto e exige reiniciar o Turbo depois de salvar.</div>`,
       video: `
         <div class="dr-sec" style="margin-top:0">Filmagens e stock</div>
         <div class="card-note" style="margin:6px 0 14px;font-family:inherit">Fonte padrão usada para buscar as filmagens. Configure a chave de quem for usar antes de selecionar.</div>
         <div class="grid2" style="margin-top:10px">
-          ${field("Fonte de vídeo padrão", "pexels", { select: true, id: "cfgVideoSource", opts: [["pexels", "Pexels"], ["pixabay", "Pixabay"], ["coverr", "Coverr"], ["ai_images", "Imagens geradas por IA (NVIDIA FLUX.1 Schnell)"]] })}
+          ${field("Fonte de vídeo padrão", "pexels", { select: true, id: "cfgVideoSource", opts: [["pexels", "Pexels"], ["pixabay", "Pixabay"], ["coverr", "Coverr"], ["ai_images", "Imagens geradas por IA (modelo da função Imagem)"], ["ai_video", "Vídeos gerados por IA (modelo da função Vídeo)"]] })}
           ${field("Duração padrão do clipe (s)", "5", { id: "cfgDuration", type: "number" })}
           ${field("Cenas por vídeo (padrão)", "5", { id: "cfgParagraphs", type: "number" })}
         </div>
@@ -1355,7 +1373,7 @@ window.CKV = (function () {
               <div style="display:flex;justify-content:space-between;align-items:center;margin:0 0 7px"><label class="dr-sec" style="margin:0">Palavras-chave das filmagens (opcional)</label><button class="btn sm" type="button" id="genTermsAiBtn">Gerar palavras-chave</button></div>
               <input class="np-input" id="genTermsInput" style="width:100%" placeholder="deep ocean, ocean life — separadas por vírgula (em inglês o Pexels acha mais)" />
             </div>
-            <label class="md-field">Origem das imagens<select class="set-select" id="genVideoSource" style="width:100%"><option value="">Seguir canal/configurações</option><option value="stock">Banco de imagens (Pexels, Pixabay ou Coverr)</option><option value="ai_images">Imagens geradas por IA (NVIDIA FLUX.1 Schnell)</option></select></label>
+            <label class="md-field">Origem das imagens<select class="set-select" id="genVideoSource" style="width:100%"><option value="">Seguir canal/configurações</option><option value="stock">Banco de imagens (Pexels, Pixabay ou Coverr)</option><option value="ai_images">Imagens geradas por IA (modelo da função Imagem)</option><option value="ai_video">Vídeos gerados por IA (modelo da função Vídeo)</option></select></label>
             <div class="card-note">Imagens NVIDIA usam cota de geração. A curadoria visual continua ativa.</div>
             </details>
             <div id="genChannelRow" ${isLong && localStorage.getItem("moneyprint-create-channel-long") ? "hidden" : ""}>
@@ -1683,5 +1701,5 @@ window.CKV = (function () {
 
   return { overview, usuarios, logs, billing, clientes, custosIA, videoGrids, configuracoes, gerador, notificacoes, libraryCard,
            alertRows, userRows, logRows, orgRows, userDrawer, logDrawer, orgDrawer, perfilUsuario, filtersBar,
-           organizacao, orgRec, newOrgRec, canais, canaisHead, canalRows, canalRec, newCanalRec, canal, videoList, youtubeShorts, agentes, assistantChat, growth, jobsWorkers };
+           organizacao, orgRec, newOrgRec, canais, canaisHead, canalRows, canalRec, newCanalRec, canal, videoList, youtubeShorts, agentes, assistantChat, growth, jobsWorkers, MODEL_FUNCTIONS, functionChoice, functionModelOptions, functionNote };
 })();

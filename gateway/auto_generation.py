@@ -71,17 +71,17 @@ def _effective_context(project: dict[str, Any], channel: dict[str, Any], request
     }
     if settings.get("video_source") in {"", "stock"}:
         settings["video_source"] = m.generation_defaults(format).get("video_source", "pexels")
-        if settings["video_source"] == "ai_images":
+        if settings["video_source"] in m.AI_SOURCES:
             settings["video_source"] = "pexels"
     channel_source = str(channel.get("image_source") or "")
-    if channel_source == "ai_images" and "video_source" not in request.settings:
-        settings["video_source"] = "ai_images"
-    elif channel_source == "stock" and settings.get("video_source") == "ai_images" and "video_source" not in request.settings:
+    if channel_source in m.AI_SOURCES and "video_source" not in request.settings:
+        settings["video_source"] = channel_source
+    elif channel_source == "stock" and settings.get("video_source") in m.AI_SOURCES and "video_source" not in request.settings:
         settings["video_source"] = "pexels"
-    if settings.get("video_source") not in {"pexels", "pixabay", "coverr", "ai_images"}:
+    if settings.get("video_source") not in {"pexels", "pixabay", "coverr", *m.AI_SOURCES}:
         raise HTTPException(status_code=422, detail="Origem das imagens inválida.")
-    if settings.get("video_source") == "ai_images" and not m.config_value("nvidia_api_key"):
-        raise HTTPException(status_code=409, detail="Configure a chave NVIDIA em Configurações para gerar imagens de IA.")
+    if settings.get("video_source") in m.AI_SOURCES and not m.ai_source_ready(settings["video_source"]):
+        raise HTTPException(status_code=409, detail=m.ai_source_missing_detail(settings["video_source"]))
     if settings.get("video_language") not in m.VOICE_CHOICES:
         raise HTTPException(status_code=422, detail="Idioma de narração não suportado.")
     if "video_language" in request.settings and "voice_name" not in request.settings:

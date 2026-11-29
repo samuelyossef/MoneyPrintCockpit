@@ -113,44 +113,128 @@ async def nvidia_model_catalog() -> dict[str, Any]:
     return {**value, "selected_model": selected, "selected_available": selected in available_ids}
 
 
-async def openrouter_model_catalog() -> dict[str, Any]:
-    """Asks OpenRouter on every call; returns every model that answers with text, so retired
-    models disappear at once. /models is public, so the list shows even before a key is saved."""
-    selected = m.config_value("openrouter_text_model") or m.OPENROUTER_DEFAULT_TEXT_MODEL
+OPENROUTER_CATALOG_PATHS = {"text": "/models", "vision": "/models", "image": "/images/models", "video": "/videos/models"}
+
+
+async def openrouter_model_catalog(function: str = "text") -> dict[str, Any]:
+    """Asks OpenRouter on every call and returns only the models that serve `function`, so retired
+    models disappear at once. The catalogs are public, so lists show even before a key is saved."""
+    selected = m.function_model(function, "openrouter")
     models: list[dict[str, Any]] = []
     catalog_status = "unavailable"
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(15)) as client:
-            response = await client.get(f"{m.OPENROUTER_BASE_URL}/models")
+            response = await client.get(f"{m.OPENROUTER_BASE_URL}{OPENROUTER_CATALOG_PATHS[function]}")
         if response.status_code == 200:
             for item in response.json().get("data", []):
                 if not isinstance(item, dict) or not item.get("id"):
                     continue
                 architecture = item.get("architecture") or {}
-                if "text" not in (architecture.get("output_modalities") or ["text"]):
+                takes_image = "image" in (architecture.get("input_modalities") or [])
+                if function in {"text", "vision"} and "text" not in (architecture.get("output_modalities") or ["text"]):
+                    continue
+                if function == "vision" and not takes_image:
                     continue
                 model_id = str(item["id"])
-                models.append({"id": model_id, "label": str(item.get("name") or model_id), "provider": model_id.split("/")[0],
-                               "description": str(item.get("description") or "")[:240],
-                               "capabilities": {"text": True, "image": "image" in (architecture.get("input_modalities") or [])},
-                               "available": True})
+                entry = {"id": model_id, "label": str(item.get("name") or model_id), "provider": model_id.split("/")[0],
+                         "description": str(item.get("description") or "")[:240],
+                         "capabilities": {"text": function in {"text", "vision"}, "image": takes_image}, "available": True}
+                if function == "video":
+                    entry.update({key: item.get(key) for key in ("supported_durations", "supported_aspect_ratios", "supported_resolutions")})
+                models.append(entry)
             models.sort(key=lambda model: (model["id"] != m.OPENROUTER_DEFAULT_TEXT_MODEL, model["label"].lower()))
             catalog_status = "available"
     except (httpx.HTTPError, ValueError, TypeError, AttributeError):
         catalog_status = "unavailable"
     value = {"models": models, "catalog_status": catalog_status, "checked_at": m.now()}
     if catalog_status == "available":
-        m._openrouter_catalog_cache.clear()
-        m._openrouter_catalog_cache["value"] = value
+        m._openrouter_catalog_cache[function] = value
     return {**value, "selected_model": selected, "selected_available": any(model["id"] == selected for model in models)}
 
 
-def openrouter_model_or_422(model: str) -> dict[str, Any]:
-    """Accepts only a model OpenRouter listed on the last check; returns its catalog entry."""
-    listed = {item["id"]: item for item in m._openrouter_catalog_cache.get("value", {}).get("models", [])}
+def openrouter_model_or_422(model: str, function: str = "text") -> dict[str, Any]:
+    """Accepts only a model OpenRouter listed for `function` on the last check; returns its catalog entry."""
+    listed = {item["id"]: item for item in m._openrouter_catalog_cache.get(function, {}).get("models", [])}
     if not re.fullmatch(r"[A-Za-z0-9~][A-Za-z0-9._:/~-]{0,199}", model or "") or (listed and model not in listed):
-        raise HTTPException(status_code=422, detail="Escolha um dos modelos disponíveis no OpenRouter.")
+        raise HTTPException(status_code=422, detail="Escolha um dos modelos disponíveis no OpenRouter para esta função.")
     return listed.get(model) or {"id": model, "capabilities": {}}
+
+
+async def model_catalog(provider: str, function: str) -> dict[str, Any]:
+    if provider == "openrouter":
+        return await openrouter_model_catalog(function)
+    if provider == "nvidia" and function in {"text", "vision"}:
+        catalog = await nvidia_model_catalog()
+        if function == "text":
+            return catalog
+        models = [model for model in catalog["models"] if model["capabilities"].get("image")]
+        selected = m.function_model("vision", "nvidia")
+        m._nvidia_vision_ids.clear()
+        m._nvidia_vision_ids.update(model["id"] for model in models)
+        return {**catalog, "models": models, "selected_model": selected, "selected_available": any(model["id"] == selected for model in models)}
+    if provider == "nvidia" and function == "image":
+        # shortcut: NVIDIA's genai image endpoint has no catalog, so only the FLUX model the Cockpit is tuned for is offered; list more when NVIDIA publishes one.
+        model = {"id": m.NVIDIA_DEFAULT_IMAGE_MODEL, "label": "FLUX.1 Schnell", "provider": "black-forest-labs",
+                 "description": "Imagem rápida pela NVIDIA.", "capabilities": {"image": True}, "available": True}
+        return {"models": [model], "catalog_status": "available", "checked_at": m.now(),
+                "selected_model": m.function_model("image", "nvidia"), "selected_available": m.function_model("image", "nvidia") == model["id"]}
+    raise HTTPException(status_code=422, detail="Este provedor não oferece modelos para esta função.")
+
+
+def function_model_or_422(provider: str, function: str, model: str) -> dict[str, Any]:
+    if provider == "openrouter":
+        return openrouter_model_or_422(model, function)
+    if provider == "nvidia" and function == "vision":
+        if m._nvidia_vision_ids and model not in m._nvidia_vision_ids:
+            raise HTTPException(status_code=422, detail="Escolha um modelo NVIDIA que aceite imagens.")
+        return {"id": m.nvidia_model_or_422(model)}
+    if provider == "nvidia" and function == "image" and model == m.NVIDIA_DEFAULT_IMAGE_MODEL:
+        return {"id": model}
+    raise HTTPException(status_code=422, detail="Este provedor não oferece esse modelo para esta função.")
+
+
+def function_model(function: str, provider: str) -> str:
+    """The model `function` uses on `provider` ('' when the function runs on another provider)."""
+    if function == "text":
+        return m.config_value(f"{provider}_text_model") or {"nvidia": m.NVIDIA_DEFAULT_TEXT_MODEL, "openrouter": m.OPENROUTER_DEFAULT_TEXT_MODEL}.get(provider, "")
+    active, _, _, model = function_config(function)
+    return model if active == provider else ""
+
+
+AI_SOURCES = {"ai_images": "image", "ai_video": "video"}
+
+
+def ai_source_ready(source: str) -> bool:
+    """Whether an AI scene source ("ai_images"/"ai_video") has a provider key and a model."""
+    _, _, key, model = function_config(AI_SOURCES[source])
+    return bool(key and model)
+
+
+def ai_source_missing_detail(source: str) -> str:
+    return ("Escolha o provedor e o modelo de Imagem em Configurações e configure a chave dele para gerar imagens de IA."
+            if source == "ai_images" else
+            "Escolha o provedor e o modelo de Vídeo em Configurações e configure a chave dele para gerar vídeos de IA.")
+
+
+def function_config(function: str) -> tuple[str, str, str, str]:
+    """(provider, base_url, key, model) for one function. The only place that decides which model
+    each function uses. Text keeps its own setting; an unset function falls back to how the app
+    behaved before functions existed (vision = text model, image = NVIDIA FLUX, video = none)."""
+    if function == "text":
+        return m.llm_config()
+    provider = m.config_value(f"{function}_provider")
+    model = m.config_value(f"{function}_model")
+    if not provider:
+        if function == "vision":
+            return m.llm_config()
+        if function == "image":
+            provider, model = "nvidia", m.config_value("nvidia_image_model") or m.NVIDIA_DEFAULT_IMAGE_MODEL
+        else:
+            return "", "", "", ""
+    defaults = {("vision", "nvidia"): m.NVIDIA_DEFAULT_VISION_MODEL, ("vision", "openrouter"): m.OPENROUTER_DEFAULT_TEXT_MODEL,
+                ("image", "nvidia"): m.NVIDIA_DEFAULT_IMAGE_MODEL}
+    base_url = {"nvidia": m.NVIDIA_BASE_URL, "openrouter": m.OPENROUTER_BASE_URL}.get(provider, "")
+    return provider, base_url, m.config_value(f"{provider}_api_key"), model or defaults.get((function, provider), "")
 
 
 def nvidia_chat_body(

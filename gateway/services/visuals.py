@@ -18,6 +18,10 @@ from fastapi import HTTPException
 from gateway import main as m
 
 REVIEW_FRAMES = 5
+PROVIDER_LABELS = {"nvidia": "NVIDIA", "openrouter": "OpenRouter", "moonshot": "Moonshot/Kimi"}
+VIDEO_POLL_SECONDS = 10
+VIDEO_TIMEOUT_SECONDS = 600
+MAX_VIDEO_BYTES = 200 * 1024 * 1024
 
 
 def thumbnail_path(job_id: str) -> Path:
@@ -29,10 +33,13 @@ def thumbnail_path(job_id: str) -> Path:
 
 
 async def generate_image(prompt: str, width: int, height: int) -> bytes:
-    key = m.config_value("nvidia_api_key")
-    if not key:
-        raise HTTPException(status_code=409, detail="Configure a chave NVIDIA em Configurações para gerar imagens.")
-    model = m.config_value("nvidia_image_model") or m.NVIDIA_DEFAULT_IMAGE_MODEL
+    """Uses the Imagem function's provider and model."""
+    provider, _, key, model = m.function_config("image")
+    label = PROVIDER_LABELS.get(provider, provider)
+    if not key or not model:
+        raise HTTPException(status_code=409, detail=f"Configure a chave {label} e o modelo da função Imagem em Configurações para gerar imagens.")
+    if provider == "openrouter":
+        return await _openrouter_image(key, model, prompt, width, height)
     schnell = model.endswith("flux.1-schnell")
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=120)) as client:
@@ -57,7 +64,81 @@ async def generate_image(prompt: str, width: int, height: int) -> bytes:
     return image
 
 
-async def ai_image_materials(subject: str, script: str, format: str, clip_seconds: float, voice_rate: float, visual_style: str) -> tuple[list[dict[str, Any]], int]:
+def _aspect(width: int, height: int) -> str:
+    return "9:16" if height > width else "16:9" if width > height else "1:1"
+
+
+async def _openrouter_image(key: str, model: str, prompt: str, width: int, height: int) -> bytes:
+    body = {"model": model, "prompt": prompt[:8000], "aspect_ratio": _aspect(width, height), "response_format": "b64_json"}
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=180)) as client:
+            response = await m.send_with_retry(client, "POST", f"{m.OPENROUTER_BASE_URL}/images", headers={"Authorization": f"Bearer {key}"}, json=body)
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail=f"OpenRouter indisponível: {exc}") from exc
+    if response.status_code >= 400:
+        raise HTTPException(status_code=502, detail=f"OpenRouter respondeu com erro {response.status_code} ao gerar a imagem.")
+    try:
+        image = base64.b64decode(response.json()["data"][0]["b64_json"], validate=True)
+    except (ValueError, KeyError, IndexError, TypeError) as exc:
+        raise HTTPException(status_code=502, detail="O OpenRouter devolveu uma imagem inválida.") from exc
+    if not image or len(image) > 20 * 1024 * 1024:
+        raise HTTPException(status_code=502, detail="O OpenRouter devolveu uma imagem vazia ou acima de 20 MB.")
+    return image
+
+
+def _closest(options: list[Any] | None, wanted: Any) -> Any:
+    return min(options, key=lambda option: abs(float(option) - float(wanted))) if options else wanted
+
+
+async def generate_video(prompt: str, seconds: float, aspect: str) -> bytes:
+    """Uses the Vídeo function's model on OpenRouter: submit, poll until done, download the MP4."""
+    provider, _, key, model = m.function_config("video")
+    if provider != "openrouter" or not key or not model:
+        raise HTTPException(status_code=409, detail=m.ai_source_missing_detail("ai_video"))
+    headers = {"Authorization": f"Bearer {key}"}
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=300)) as client:
+            spec: dict[str, Any] = {}
+            catalog = await client.get(f"{m.OPENROUTER_BASE_URL}/videos/models")
+            if catalog.status_code == 200:
+                spec = next((item for item in catalog.json().get("data", []) if isinstance(item, dict) and item.get("id") == model), {})
+            body: dict[str, Any] = {"model": model, "prompt": prompt[:4000],
+                                    "duration": int(_closest(spec.get("supported_durations"), max(1, round(seconds))))}
+            if aspect in (spec.get("supported_aspect_ratios") or [aspect]):
+                body["aspect_ratio"] = aspect
+            resolutions = spec.get("supported_resolutions") or ["720p"]
+            body["resolution"] = "720p" if "720p" in resolutions else resolutions[0]
+            submitted = await client.post(f"{m.OPENROUTER_BASE_URL}/videos", headers=headers, json=body)
+            if submitted.status_code >= 400:
+                raise HTTPException(status_code=502, detail=f"OpenRouter recusou o vídeo (erro {submitted.status_code}).")
+            job_id = str(submitted.json()["id"])
+            waited = 0
+            while True:
+                status = await client.get(f"{m.OPENROUTER_BASE_URL}/videos/{job_id}", headers=headers)
+                state = str(status.json().get("status") or "") if status.status_code == 200 else ""
+                if state == "completed":
+                    break
+                if state in {"failed", "cancelled", "expired"}:
+                    error = str(status.json().get("error") or state)[:200]
+                    raise HTTPException(status_code=502, detail=f"O OpenRouter não gerou o vídeo: {error}.")
+                if waited >= VIDEO_TIMEOUT_SECONDS:
+                    raise HTTPException(status_code=504, detail=f"O OpenRouter não terminou o vídeo em {VIDEO_TIMEOUT_SECONDS // 60} minutos.")
+                await asyncio.sleep(VIDEO_POLL_SECONDS)
+                waited += VIDEO_POLL_SECONDS
+            content = await client.get(f"{m.OPENROUTER_BASE_URL}/videos/{job_id}/content", params={"index": 0}, headers=headers)
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail=f"OpenRouter indisponível: {exc}") from exc
+    except (ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(status_code=502, detail="O OpenRouter devolveu uma resposta de vídeo inválida.") from exc
+    if content.status_code >= 400 or not content.content or len(content.content) > MAX_VIDEO_BYTES:
+        raise HTTPException(status_code=502, detail="O OpenRouter não entregou o arquivo do vídeo.")
+    return content.content
+
+
+async def ai_image_materials(subject: str, script: str, format: str, clip_seconds: float, voice_rate: float, visual_style: str,
+                             video: bool = False) -> tuple[list[dict[str, Any]], int]:
+    """One generated scene per script chunk, uploaded to Turbo as local material: an image from the
+    Imagem function, or with video=True a clip from the Vídeo function."""
     seconds = m.narration_seconds(script, voice_rate)
     count = max(1, min(math.ceil(seconds / max(clip_seconds, 1)), m.MAX_VISUAL_TERMS))
     clip = max(1, math.ceil(seconds / count))
@@ -78,52 +159,58 @@ async def ai_image_materials(subject: str, script: str, format: str, clip_second
     scenes = [scene.strip()[:1000] for scene in raw_scenes]
     width, height = (768, 1344) if format == "short" else (1344, 768)
     batch_id = uuid4().hex
-    semaphore = asyncio.Semaphore(4)
+    # Video clips are slow and billed per second: fewer at a time and no automatic retry.
+    semaphore = asyncio.Semaphore(2 if video else 4)
 
     async def render(index: int, scene: str) -> str | None:
         async with semaphore:
-            for _ in range(2):
+            for _ in range(1 if video else 2):
                 try:
-                    image = await generate_image(f"{style}. {scene}. No text, no letters.", width, height)
-                    response = await m.turbo_request(
-                        "POST", "/api/v1/video_materials",
-                        files={"file": (f"{batch_id}-{index:03}.jpg", image, "image/jpeg")},
-                    )
+                    prompt = f"{style}. {scene}. No text, no letters."
+                    if video:
+                        data, name, mime = await generate_video(prompt, clip, _aspect(width, height)), f"{batch_id}-{index:03}.mp4", "video/mp4"
+                    else:
+                        data, name, mime = await generate_image(prompt, width, height), f"{batch_id}-{index:03}.jpg", "image/jpeg"
+                    response = await m.turbo_request("POST", "/api/v1/video_materials", files={"file": (name, data, mime)})
                     file = m.unwrap(response.json())
                     if isinstance(file, dict) and file.get("file"):
                         return str(file["file"])
                 except (HTTPException, ValueError, TypeError) as exc:
-                    m.logger.warning("Imagem de IA %s falhou: %s", index, getattr(exc, "detail", type(exc).__name__))
+                    m.logger.warning("%s de IA %s falhou: %s", "Vídeo" if video else "Imagem", index, getattr(exc, "detail", type(exc).__name__))
             return None
 
     files = await asyncio.gather(*(render(index, scene) for index, scene in enumerate(scenes)))
     good = [index for index, item in enumerate(files) if item]
     if not good:
-        raise HTTPException(status_code=502, detail="Nenhuma imagem pôde ser gerada. Tente de novo ou escolha filmagens de banco.")
+        nothing = "Nenhum vídeo pôde ser gerado" if video else "Nenhuma imagem pôde ser gerada"
+        raise HTTPException(status_code=502, detail=f"{nothing}. Tente de novo ou escolha filmagens de banco.")
     filled = [files[index] or files[min(good, key=lambda candidate: abs(candidate - index))] for index in range(len(files))]
     return ([{"provider": "local", "url": item, "duration": clip} for item in filled], clip)
 
 
-async def nvidia_vision(content: list[dict[str, Any]]) -> str:
-    key = m.config_value("nvidia_api_key")
-    if not key:
-        raise HTTPException(status_code=409, detail="Configure a chave NVIDIA em Configurações para revisar imagens.")
-    body = {
-        "model": m.config_value("nvidia_vision_model") or m.NVIDIA_DEFAULT_VISION_MODEL,
-        "messages": [{"role": "user", "content": content}], "max_tokens": 2048,
-        "chat_template_kwargs": {"enable_thinking": False},
-    }
+async def vision_chat(content: list[dict[str, Any]]) -> str:
+    """The Visão function's model; before that function is chosen, the old NVIDIA vision model."""
+    if m.config_value("vision_provider"):
+        provider, base_url, key, model = m.function_config("vision")
+    else:
+        provider, base_url, key, model = "nvidia", m.NVIDIA_BASE_URL, m.config_value("nvidia_api_key"), m.config_value("nvidia_vision_model") or m.NVIDIA_DEFAULT_VISION_MODEL
+    label = PROVIDER_LABELS.get(provider, provider)
+    if not key or not model:
+        raise HTTPException(status_code=409, detail=f"Configure a chave {label} e o modelo da função Visão em Configurações para revisar imagens.")
+    body: dict[str, Any] = {"model": model, "messages": [{"role": "user", "content": content}], "max_tokens": 2048}
+    if provider == "nvidia":
+        body["chat_template_kwargs"] = {"enable_thinking": False}
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=180)) as client:
-            response = await m.send_with_retry(client, "POST", f"{m.NVIDIA_BASE_URL}/chat/completions", headers={"Authorization": f"Bearer {key}"}, json=body)
+            response = await m.send_with_retry(client, "POST", f"{base_url}/chat/completions", headers={"Authorization": f"Bearer {key}"}, json=body)
     except httpx.HTTPError as exc:
-        raise HTTPException(status_code=503, detail="NVIDIA indisponível para revisão visual.") from exc
+        raise HTTPException(status_code=503, detail=f"{label} indisponível para revisão visual.") from exc
     if response.status_code >= 400:
-        raise HTTPException(status_code=502, detail=f"NVIDIA respondeu com erro {response.status_code}.")
+        raise HTTPException(status_code=502, detail=f"{label} respondeu com erro {response.status_code}.")
     try:
         return str(response.json()["choices"][0]["message"].get("content") or "")
     except (ValueError, KeyError, IndexError, TypeError) as exc:
-        raise HTTPException(status_code=502, detail="A NVIDIA devolveu uma resposta inválida.") from exc
+        raise HTTPException(status_code=502, detail=f"O {label} devolveu uma resposta inválida.") from exc
 
 
 def _extract_frames(video_path: Path, duration: float, folder: Path) -> list[Path]:
@@ -165,7 +252,7 @@ async def review_job(job_id: str) -> dict[str, Any]:
                 {"type": "text", "text": f"Quadro {index}; narração: {chunks[index]}" if index < len(chunks) else f"Quadro {index}"},
                 {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{base64.b64encode(frame.read_bytes()).decode('ascii')}"}},
             ])
-        parsed = m.parse_json_object(await nvidia_vision(content))
+        parsed = m.parse_json_object(await vision_chat(content))
     normalized = []
     for item in parsed.get("frames", []):
         if isinstance(item, dict) and isinstance(item.get("index"), int) and 0 <= item["index"] < len(frames):

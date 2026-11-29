@@ -521,11 +521,17 @@
   let configOpen = false;
   async function fetchProviders() {
     try {
-      const [providers, nvidiaModels, openrouterModels] = await Promise.all([
-        request("/settings/providers"), request("/settings/providers/nvidia/models"),
-        request("/settings/providers/openrouter/models").catch(() => null),
-      ]);
-      if (window.CK) { window.CK.__providers = providers; window.CK.__nvidiaModels = nvidiaModels; window.CK.__openrouterModels = openrouterModels; }
+      const providers = await request("/settings/providers");
+      const V = window.CKV;
+      // One live catalog per function, for the provider that function uses right now.
+      const catalogs = await Promise.all(V.MODEL_FUNCTIONS.map(([fn]) => {
+        const { provider } = V.functionChoice(providers, fn);
+        return ["nvidia", "openrouter"].includes(provider) ? request(`/settings/models/${fn}?provider=${provider}`).catch(() => null) : null;
+      }));
+      if (window.CK) {
+        window.CK.__providers = window.CK.__savedProviders = providers;
+        window.CK.__fnModels = Object.fromEntries(V.MODEL_FUNCTIONS.map(([fn], index) => [fn, catalogs[index]]));
+      }
     } catch (_) { /* Gateway offline: leave providers panel showing its last known state. */ }
     // Provider badges only live on Configurações; repainting any other view would wipe its form.
     if (window.CK && window.CK.__refresh && document.querySelector("#cfgBody")) window.CK.__refresh();
@@ -626,21 +632,33 @@
     if (open && !configOpen) fetchProviders();
     configOpen = open;
     bindKeyValidation(body);
-    const nvidiaSelect = body.querySelector("#cfgNvidiaTextModel");
-    const nvidiaInfo = body.querySelector("#cfgNvidiaModelInfo");
+    const V = window.CKV;
+    const nvidiaSelect = body.querySelector("#cfgFn_text_model");
     const nvidiaTest = body.querySelector("#cfgNvidiaTestBtn");
     const nvidiaTestStatus = body.querySelector("#cfgNvidiaTestStatus");
-    const selectedModel = () => ((window.CK && window.CK.__nvidiaModels && window.CK.__nvidiaModels.models) || []).find(model => model.id === (nvidiaSelect && nvidiaSelect.value));
-    const describeSelectedModel = () => {
-      const model = selectedModel();
-      if (!nvidiaInfo || !model) return;
-      const capabilities = ["Texto", model.capabilities && model.capabilities.image ? "Imagem" : "", model.capabilities && model.capabilities.reasoning ? "Raciocínio" : "", model.capabilities && model.capabilities.streaming ? "Streaming" : ""].filter(Boolean).join(" · ");
-      nvidiaInfo.textContent = `${model.description || ""}${capabilities ? ` ${capabilities}.` : ""}`;
-    };
-    if (nvidiaSelect && !nvidiaSelect.dataset.modelBound) {
-      nvidiaSelect.dataset.modelBound = "true";
-      nvidiaSelect.addEventListener("change", describeSelectedModel);
-    }
+    V.MODEL_FUNCTIONS.forEach(([fn]) => {
+      const providerSelect = body.querySelector(`#cfgFn_${fn}_provider`);
+      const modelSelect = body.querySelector(`#cfgFn_${fn}_model`);
+      const note = body.querySelector(`#cfgFn_${fn}_note`);
+      const describe = () => { if (note) note.textContent = V.functionNote(fn, providerSelect.value, window.CK.__fnModels[fn], modelSelect && modelSelect.value); };
+      if (modelSelect && !modelSelect.dataset.bound) { modelSelect.dataset.bound = "true"; modelSelect.addEventListener("change", describe); }
+      if (!providerSelect || providerSelect.dataset.bound) return;
+      providerSelect.dataset.bound = "true";
+      providerSelect.addEventListener("change", async () => {
+        const provider = providerSelect.value;
+        // Text to/from Moonshot swaps the model field for a free-text input: re-render that pane.
+        if (fn === "text" && (provider === "moonshot" || !modelSelect)) {
+          // Unsaved choice: shown on screen only; Save still compares against __savedProviders.
+          window.CK.__providers = { ...window.CK.__providers, llm_provider: provider };
+          window.CK.__fnModels.text = provider === "moonshot" ? null : await request(`/settings/models/text?provider=${provider}`).catch(() => null);
+          return window.CK.__refresh();
+        }
+        if (nvidiaTest) nvidiaTest.style.display = fn === "text" && provider === "nvidia" ? "" : nvidiaTest.style.display;
+        window.CK.__fnModels[fn] = provider ? await request(`/settings/models/${fn}?provider=${provider}`).catch(() => null) : null;
+        if (modelSelect) { modelSelect.innerHTML = V.functionModelOptions(provider ? window.CK.__fnModels[fn] : null, ""); modelSelect.disabled = !provider; }
+        describe();
+      });
+    });
     if (nvidiaTest && !nvidiaTest.dataset.bound) {
       nvidiaTest.dataset.bound = "true";
       nvidiaTest.addEventListener("click", async () => {
@@ -681,14 +699,22 @@
         });
         const uploadUser = body.querySelector("#cfgUploadPostUser"); if (uploadUser && uploadUser.value) credentials.upload_post_username = uploadUser.value;
         const moonshotModel = body.querySelector("#cfgMoonshotModel"); if (moonshotModel && moonshotModel.value) credentials.moonshot_model_name = moonshotModel.value;
-        const nvidiaTextModel = body.querySelector("#cfgNvidiaTextModel");
-        if (nvidiaTextModel && nvidiaTextModel.value !== ((window.CK.__providers && window.CK.__providers.nvidia_text_model) || "moonshotai/kimi-k3.1-pro")) credentials.nvidia_text_model = nvidiaTextModel.value;
-        const openrouterTextModel = body.querySelector("#cfgOpenrouterTextModel");
-        if (openrouterTextModel && openrouterTextModel.value && openrouterTextModel.value !== ((window.CK.__providers && window.CK.__providers.openrouter_text_model) || "openrouter/auto")) credentials.openrouter_text_model = openrouterTextModel.value;
-        // A <select> always has a value, unlike the text fields above - only send it when it actually changed,
+        // Selects always have a value - send a function's choice only when it actually changed,
         // so saving unrelated settings doesn't needlessly re-trigger the "restart the container" notice.
-        const providerSelect = body.querySelector("#cfgLlmProvider");
-        if (providerSelect && providerSelect.value !== ((window.CK.__providers && window.CK.__providers.llm_provider) || "moonshot")) credentials.llm_provider = providerSelect.value;
+        window.CKV.MODEL_FUNCTIONS.forEach(([fn]) => {
+          const providerSelect = body.querySelector(`#cfgFn_${fn}_provider`);
+          const modelSelect = body.querySelector(`#cfgFn_${fn}_model`);
+          if (!providerSelect) return;
+          const saved = window.CKV.functionChoice(window.CK.__savedProviders || window.CK.__providers, fn);
+          const provider = providerSelect.value, model = modelSelect && !modelSelect.disabled ? modelSelect.value : "";
+          if (fn === "text") {
+            if (provider !== saved.provider) credentials.llm_provider = provider;
+            if (["nvidia", "openrouter"].includes(provider) && model && model !== saved.model) credentials[`${provider}_text_model`] = model;
+          } else if (provider && (provider !== saved.provider || (model && model !== saved.model))) {
+            credentials[`${fn}_provider`] = provider;
+            if (model) credentials[`${fn}_model`] = model;
+          }
+        });
         if (rejected.length && !window.confirm("A validação indicou que pelo menos uma chave foi rejeitada pelo provedor. Salvar mesmo assim?")) return;
         try {
           if (Object.keys(patch).length) {
@@ -696,7 +722,7 @@
             delete cachedDefaults.long; delete cachedDefaults.short; // both screens layer on top of the base
           }
           if (Object.keys(credentials).length) {
-            window.CK.__providers = await request("/settings/providers", { method: "PUT", body: JSON.stringify(credentials) });
+            window.CK.__providers = window.CK.__savedProviders = await request("/settings/providers", { method: "PUT", body: JSON.stringify(credentials) });
             KEY_FIELDS.map(f => f[0]).concat(["#cfgUploadPostUser"]).forEach(selector => {
               const el = body.querySelector(selector); if (el) el.value = "";
               const status = body.querySelector(`${selector}Status`); if (status) status.textContent = "";
@@ -707,7 +733,8 @@
           } else {
             notify("Configurações salvas.");
           }
-          if (window.CK.__refresh) window.CK.__refresh();
+          // Reload every function's list for the providers just saved, then repaint.
+          await fetchProviders();
         } catch (error) { notify(error.message); }
       });
     }

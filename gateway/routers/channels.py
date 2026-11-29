@@ -86,7 +86,7 @@ def youtube_connect(
     subtitle_enabled: bool = True, subtitle_position: str = "bottom", font_size: int = 56,
     text_fore_color: str = "#FFFFFF", stroke_color: str = "#000000", stroke_width: float = 1.5,
     publish_privacy: Literal["private", "public"] = "private", video_defaults: str = "", visual_guides: str = "",
-    persona: str = "", visual_style: str = "", image_source: Literal["", "stock", "ai_images"] = "", thumbnail_prompt: str = "",
+    persona: str = "", visual_style: str = "", image_source: Literal["", "stock", "ai_images", "ai_video"] = "", thumbnail_prompt: str = "",
 ) -> Any:
     from google_auth_oauthlib.flow import Flow
 

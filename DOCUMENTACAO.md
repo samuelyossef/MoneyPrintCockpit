@@ -167,7 +167,16 @@ docker compose exec -T redis redis-cli XLEN growth:events
 
 ## Provedores de IA
 
-Em Configurações, "Provedor de IA" escolhe quem escreve roteiros, metadados e estratégia e julga as imagens da curadoria. As opções são Kimi (Moonshot), NVIDIA e OpenRouter. O roteiro do Short no Turbo usa o mesmo provedor e o mesmo modelo; reinicie o Turbo depois de trocar.
+Em Configurações › Modelos e IA ficam as chaves de cada provedor (uma por provedor) e o **modelo de cada função**. Cada função tem seu próprio provedor e modelo, e a mesma chave serve a todas as funções em que aquele provedor for escolhido.
+
+| Função | Para que serve | Provedores |
+| --- | --- | --- |
+| Texto | Roteiros, metadados, estratégia, chat e o roteiro do Short no Turbo | Kimi (Moonshot), NVIDIA, OpenRouter |
+| Visão | Julgar as cenas na curadoria e revisar vídeos prontos. Sem escolha, usa o modelo de Texto | NVIDIA, OpenRouter |
+| Imagem | Origem "Imagens geradas por IA" e miniaturas. Sem escolha, usa NVIDIA FLUX.1 Schnell | NVIDIA, OpenRouter |
+| Vídeo | Origem "Vídeos gerados por IA". Desativado até ser escolhido | OpenRouter |
+
+No OpenRouter, a geração de vídeo é assíncrona: o app envia o pedido, acompanha o andamento a cada 10 s por até 10 minutos e baixa o MP4. Cada clipe é cobrado por segundo. Reinicie o Turbo depois de trocar o modelo de Texto.
 
 As listas de modelos da NVIDIA e do OpenRouter vêm da API de cada provedor toda vez que Configurações abre. Só aparecem os modelos oferecidos naquele momento. Se o modelo salvo for retirado, a tela avisa para escolher outro.
 

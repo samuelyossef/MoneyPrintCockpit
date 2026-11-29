@@ -158,6 +158,12 @@ class ProviderCredentials(BaseModel):
     llm_provider: Literal["moonshot", "nvidia", "openrouter"] | None = None
     openrouter_api_key: str | None = Field(default=None, max_length=500)
     openrouter_text_model: str | None = Field(default=None, max_length=200)
+    vision_provider: Literal["nvidia", "openrouter"] | None = None
+    vision_model: str | None = Field(default=None, max_length=200)
+    image_provider: Literal["nvidia", "openrouter"] | None = None
+    image_model: str | None = Field(default=None, max_length=200)
+    video_provider: Literal["openrouter"] | None = None
+    video_model: str | None = Field(default=None, max_length=200)
     moonshot_api_key: str | None = Field(default=None, max_length=500)
     moonshot_model_name: str | None = Field(default=None, max_length=100)
     nvidia_api_key: str | None = Field(default=None, max_length=500)
@@ -222,6 +228,7 @@ FAST_LONG_SCRIPT_MAX_TOKENS = 4096
 FAST_LONG_SECTION_MAX_TOKENS = 1536
 _nvidia_catalog_cache: dict[str, Any] = {}
 _openrouter_catalog_cache: dict[str, Any] = {}
+_nvidia_vision_ids: set[str] = set()
 
 
 # VideoParams fields from MoneyPrinterTurbo v1.3.7 app/models/schema.py that the
@@ -369,7 +376,7 @@ class ChannelPatch(BaseModel):
     visual_guides: dict[str, str] | None = None
     persona: str | None = Field(default=None, max_length=2000)
     visual_style: str | None = Field(default=None, max_length=1000)
-    image_source: Literal["", "stock", "ai_images"] | None = None
+    image_source: Literal["", "stock", "ai_images", "ai_video"] | None = None
     thumbnail_prompt: str | None = Field(default=None, max_length=1000)
 
 
@@ -391,7 +398,7 @@ class ChannelConnect(BaseModel):
     visual_guides: dict[str, str] = Field(default_factory=dict)
     persona: str = Field(default="", max_length=2000)
     visual_style: str = Field(default="", max_length=1000)
-    image_source: Literal["", "stock", "ai_images"] = ""
+    image_source: Literal["", "stock", "ai_images", "ai_video"] = ""
     thumbnail_prompt: str = Field(default="", max_length=1000)
 
 
@@ -546,7 +553,7 @@ from gateway.routers.assistant import assistant_chat
 from gateway.routers.scripts import long_script, long_script_stream, script_proposal, script_reference, script_terms, short_script
 from gateway.routers.channels import delete_channel, list_channels, patch_channel, refresh_channel, tiktok_connect, tiktok_reconnect_link, youtube_auth_callback, youtube_connect
 from gateway.routers.agents import analytics_overview, analytics_platform_overview, list_operators, list_schedule, put_operator, refresh_analytics, run_operator, strategy
-from gateway.services.visuals import ai_image_materials, generate_image, review_job as review_video_job, thumbnail_path
+from gateway.services.visuals import ai_image_materials, generate_image, generate_video, review_job as review_video_job, thumbnail_path
 
 
 # Domain services: implementations live in gateway/services; this module stays the
@@ -623,6 +630,13 @@ from gateway.services.settings import (  # noqa: F401
     nvidia_model_catalog,
     openrouter_model_catalog,
     openrouter_model_or_422,
+    model_catalog,
+    function_model_or_422,
+    function_model,
+    function_config,
+    AI_SOURCES,
+    ai_source_ready,
+    ai_source_missing_detail,
     nvidia_chat_body,
     _config_string,
     config_value,

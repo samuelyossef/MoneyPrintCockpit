@@ -60,23 +60,23 @@ async def create_job(project_id: str, input: m.JobCreate, *, generation_item_id:
     channel_source = str(channels[0]["image_source"] or "") if channels else ""
     if merged.get("video_source") in {"", "stock"}:
         merged["video_source"] = m.generation_defaults(input.format).get("video_source", "pexels")
-        if merged["video_source"] == "ai_images":
+        if merged["video_source"] in m.AI_SOURCES:
             merged["video_source"] = "pexels"
     if channel_source and "video_source" not in input.settings:
-        if channel_source == "ai_images":
-            merged["video_source"] = "ai_images"
-        elif channel_source == "stock" and merged.get("video_source") == "ai_images":
+        if channel_source in m.AI_SOURCES:
+            merged["video_source"] = channel_source
+        elif channel_source == "stock" and merged.get("video_source") in m.AI_SOURCES:
             merged["video_source"] = "pexels"
     if persona:
         merged["video_script_prompt"] = "\n".join(part for part in (f"Identidade e tom do canal: {persona}", str(merged.get("video_script_prompt") or "")) if part)
     # Turbo's encoder defaults to 2 threads; this container sees the same Docker VM CPUs as Turbo.
     merged.setdefault("n_threads", os.cpu_count() or 2)
     script_text = input.script.strip()
-    ai_images = merged.get("video_source") == "ai_images"
-    if ai_images and not m.config_value("nvidia_api_key"):
-        raise HTTPException(status_code=409, detail="Configure a chave NVIDIA em Configurações para gerar imagens de IA.")
+    ai_source = merged.get("video_source") if merged.get("video_source") in m.AI_SOURCES else ""
+    if ai_source and not m.ai_source_ready(ai_source):
+        raise HTTPException(status_code=409, detail=m.ai_source_missing_detail(ai_source))
     follow_script = merged.get("video_concat_mode") == "script"
-    if follow_script or ai_images:
+    if follow_script or ai_source:
         # "Seguir o roteiro": one visual search term per script chunk, downloaded in that
         # order, instead of Turbo's handful of generic terms shared across the whole video
         # (see visual_terms()) - that's what made footage look unrelated to the narration.
@@ -96,10 +96,11 @@ async def create_job(project_id: str, input: m.JobCreate, *, generation_item_id:
     max_words = m.job_max_words(input.format, merged)
     if script_text and max_words and not generation_item_id:
         script_text = m.trim_to_words(script_text, max_words)
-    if ai_images:
+    if ai_source:
         if not script_text:
-            raise HTTPException(status_code=409, detail="Escreva ou gere o roteiro antes de criar imagens de IA.")
-        materials, clip_seconds = await m.ai_image_materials(input.subject, script_text, input.format, float(merged.get("video_clip_duration") or 5), float(merged.get("voice_rate") or 1), visual_style)
+            raise HTTPException(status_code=409, detail="Escreva ou gere o roteiro antes de criar cenas de IA.")
+        materials, clip_seconds = await m.ai_image_materials(input.subject, script_text, input.format, float(merged.get("video_clip_duration") or 5), float(merged.get("voice_rate") or 1), visual_style,
+                                                             video=ai_source == "ai_video")
         merged.pop("video_terms", None)
         merged.update(video_source="local", video_materials=materials, video_clip_duration=clip_seconds, video_concat_mode="sequential", match_materials_to_script=False)
     elif follow_script and script_text and not str(merged.get("video_terms", "")).strip():
