@@ -17,7 +17,6 @@ class AutoGenerationTests(unittest.TestCase):
         os.environ["APP_DATA_DIR"] = self.temporary.name
         main.DATA_DIR = Path(self.temporary.name)
         main.DATABASE = main.DATA_DIR / "cockpit.sqlite3"
-        main.ADMIN_FILE = main.DATA_DIR / "secrets" / "admin.json"
         main.initialize_database()
         self.calls = []
         with main.database() as db:

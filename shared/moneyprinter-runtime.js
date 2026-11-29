@@ -5,7 +5,6 @@
   let activeJob = null;
   let stream = null;
   let csrfToken = sessionStorage.getItem("cockpit-csrf") || "";
-  let loginDisabled = false;
   let assistantMessages = [];
 
   async function request(path, options = {}) {
@@ -15,10 +14,6 @@
     const response = await fetch(API + path, { credentials: "same-origin", ...options, headers });
     if (response.status === 204) return null;
     const body = await response.json().catch(() => ({}));
-    if (response.status === 401 && path !== "/auth/session" && !loginDisabled) {
-      sessionStorage.removeItem("cockpit-csrf");
-      window.location.replace("/Login.html");
-    }
     if (!response.ok) throw new Error(body.detail || "Não foi possível concluir a operação.");
     return body;
   }
@@ -29,11 +24,6 @@
     const response = await fetch(API + "/scripts/long/stream", {
       method: "POST", credentials: "same-origin", headers, body: JSON.stringify(payload),
     });
-    if (response.status === 401 && !loginDisabled) {
-      sessionStorage.removeItem("cockpit-csrf");
-      window.location.replace("/Login.html");
-      throw new Error("Sua sessão expirou.");
-    }
     if (!response.ok || !response.body) {
       const body = await response.json().catch(() => ({}));
       throw new Error(body.detail || "Não foi possível iniciar o roteiro.");
@@ -69,19 +59,9 @@
 
   async function establishSession() {
     const session = await request("/auth/session");
-    loginDisabled = !!session.login_disabled;
     csrfToken = session.csrf_token || "";
     sessionStorage.setItem("cockpit-csrf", csrfToken);
-    window.CK && (window.CK.__admin = session);
     return session;
-  }
-
-  async function logout() {
-    if (loginDisabled) return;
-    await request("/auth/logout", { method: "POST" });
-    csrfToken = "";
-    sessionStorage.removeItem("cockpit-csrf");
-    window.location.replace("/Login.html");
   }
 
   function value(body, selector, fallback) {
@@ -1830,5 +1810,5 @@
     generator.querySelector("#genBatchResults")?.scrollIntoView({ block: "nearest" });
   }
   window.CK.__openJob = jobId => openJob(jobId).catch(error => { if (lastNotify) lastNotify(error.message); });
-  window.MoneyPrinterRuntime = { request, establishSession, logout, syncNotifications, bindGenerator, deleteJob, retryJob, stopJob, bindConfigSettings, bindYoutubeLibraryPublish, connectChannel, channelAction, saveChannel, selectCreateChannel, bindAgents, bindAssistantChat, bindGrowth, bindAnalytics, bindJobsWorkers, bindLogs };
+  window.MoneyPrinterRuntime = { request, establishSession, syncNotifications, bindGenerator, deleteJob, retryJob, stopJob, bindConfigSettings, bindYoutubeLibraryPublish, connectChannel, channelAction, saveChannel, selectCreateChannel, bindAgents, bindAssistantChat, bindGrowth, bindAnalytics, bindJobsWorkers, bindLogs };
 }());

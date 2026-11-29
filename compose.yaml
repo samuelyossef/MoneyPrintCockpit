@@ -16,10 +16,8 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-moneyprinter}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-moneyprinter-local-storage}
       MPT_API_KEY_FILE: /run/secrets/mpt_api_key
-      COCKPIT_ADMIN_FILE: /runtime/secrets/admin.json
       APP_ENV: ${APP_ENV:-local}
       ENABLE_API_DOCS: ${ENABLE_API_DOCS:-0}
-      COCKPIT_DISABLE_LOGIN: "1"
       SHORT_STALE_MINUTES: ${SHORT_STALE_MINUTES:-45}
       LONG_STALE_MINUTES: ${LONG_STALE_MINUTES:-180}
       QUEUE_STALE_MINUTES: ${QUEUE_STALE_MINUTES:-360}
@@ -55,7 +53,6 @@ services:
       COCKPIT_SQLITE_JOURNAL_MODE: ${COCKPIT_SQLITE_JOURNAL_MODE:-DELETE}
       TURBO_BASE_URL: http://moneyprinterturbo:8080
       MPT_API_KEY_FILE: /run/secrets/mpt_api_key
-      COCKPIT_ADMIN_FILE: /runtime/secrets/admin.json
       SHORT_STALE_MINUTES: ${SHORT_STALE_MINUTES:-45}
       LONG_STALE_MINUTES: ${LONG_STALE_MINUTES:-180}
       QUEUE_STALE_MINUTES: ${QUEUE_STALE_MINUTES:-360}

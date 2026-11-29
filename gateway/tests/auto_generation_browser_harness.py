@@ -19,12 +19,7 @@ def main() -> None:
 
         gateway.DATA_DIR = Path(temporary)
         gateway.DATABASE = gateway.DATA_DIR / "cockpit.sqlite3"
-        gateway.ADMIN_FILE = gateway.DATA_DIR / "secrets" / "admin.json"
         gateway.initialize_database()
-        gateway.ADMIN_FILE.parent.mkdir(parents=True, exist_ok=True)
-        gateway.ADMIN_FILE.write_text(json.dumps({
-            "name": "Teste local", "email": "teste@local.invalid", **gateway.password_hash("teste-local-123"),
-        }), encoding="utf-8")
         with gateway.database() as db:
             for identifier, platform, language, name, prompt, seconds in (
                 ("test-youtube", "youtube", "pt-BR", "Teste YouTube", "Tom educativo", 5),

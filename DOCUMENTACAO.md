@@ -13,7 +13,7 @@ O cockpit é uma interface local para o trabalho diário de canais de YouTube e 
 - conectar canais e autorizar, por canal do YouTube, uma grade de publicação automática;
 - consultar crescimento (metas YPP, oportunidade e planejamento) e resultados dos canais.
 
-Há um administrador local. Não há cadastro público, organizações, planos, faturas nem painel de assinantes.
+Não há login: a interface abre direto, só na máquina local. Não há cadastro público, organizações, planos, faturas nem painel de assinantes.
 
 ## Como subir
 
@@ -24,11 +24,11 @@ Pré-requisitos: Docker Desktop em execução e PowerShell.
 docker compose up -d --build --wait
 ```
 
-`setup.ps1` cria `runtime/secrets/admin.json`, `runtime/secrets/mpt_api_key.txt` e `runtime/moneyprinter/config.toml`. Chaves de Moonshot/Kimi, Pexels e Upload-Post podem ficar em branco e ser preenchidas depois. Os valores de exemplo estão em `.env.example`. Não coloque segredos no navegador nem no repositório.
+`setup.ps1` cria `runtime/secrets/mpt_api_key.txt` e `runtime/moneyprinter/config.toml`. Chaves de Moonshot/Kimi, Pexels e Upload-Post podem ficar em branco e ser preenchidas depois. Os valores de exemplo estão em `.env.example`. Não coloque segredos no navegador nem no repositório.
 
 O setup também grava em `.env` senhas locais aleatórias para o PostgreSQL e o armazenamento S3 do Growth OS (o arquivo fica fora do versionamento e é lido automaticamente pelo Docker Compose; valores já presentes são preservados). Se o volume do PostgreSQL já existir de uma instalação anterior, a senha nova é aplicada em serviço com `ALTER USER`, sem recriar o volume e sem perder dados; serviços em execução são recriados para enxergar a senha nova. Para trocar a senha manualmente a qualquer momento, rode `.\setup.ps1 -RotateGrowthPassword`.
 
-Abra [http://127.0.0.1:3000/Login.html](http://127.0.0.1:3000/Login.html).
+Abra [http://127.0.0.1:3000](http://127.0.0.1:3000).
 
 | Comando | Efeito |
 | --- | --- |
@@ -60,13 +60,7 @@ PostgreSQL e Temporal só escutam em `127.0.0.1`. As senhas do PostgreSQL e do a
 
 ## Acesso
 
-O administrador é o e-mail gravado em `runtime/secrets/admin.json`. A senha original não pode ser lida de volta: o arquivo guarda salt, iterações e hash PBKDF2-SHA256 (600.000 iterações). Para trocar a senha, rode `.\setup.ps1 -AdminOnly` ou substitua o hash e recrie o `cockpit-api`.
-
-Com `COCKPIT_DISABLE_LOGIN=0`, o login em `POST /api/auth/login` cria o cookie `cockpit_session`. Rotas administrativas exigem essa sessão e o token CSRF. `POST /api/auth/logout` encerra a sessão. `GET /api/auth/session` devolve o administrador atual.
-
-Com `COCKPIT_DISABLE_LOGIN=1`, a API trata toda requisição como sessão local e o login responde 404.
-
-Tentativas repetidas de login são limitadas por 15 minutos.
+Não há login, senha nem administrador. A proteção é a porta, que só escuta em `127.0.0.1`. Escritas na API (`POST`, `PUT`, `PATCH`, `DELETE`) exigem o cabeçalho `X-CSRF-Token` devolvido por `GET /api/auth/session`; isso impede que outros sites disparem ações pelo navegador. O gateway também recusa requisições cujo `Host` (e, nas escritas, `Origin`) não seja `localhost`, `127.0.0.1` ou `::1`, o que bloqueia ataques de DNS rebinding. Para acessar por outro nome, liste-o em `COCKPIT_ALLOWED_HOSTS` (separado por vírgulas).
 
 ## Estrutura do código
 
@@ -145,11 +139,11 @@ O chat responde em linguagem natural com o provedor de linguagem já configurado
 
 ## API principal
 
-Tudo abaixo exige sessão, salvo health e login. Swagger só aparece com `ENABLE_API_DOCS=1`.
+Escritas exigem o token CSRF. Swagger só aparece com `ENABLE_API_DOCS=1`.
 
 | Área | Rotas |
 | --- | --- |
-| Sessão | `/api/auth/login`, `/api/auth/logout`, `/api/auth/session` |
+| Sessão | `/api/auth/session` (token CSRF) |
 | Saúde | `/api/health/live`, `/api/health/ready`, `/api/health`, `/api/version`, `/api/status` |
 | Canais | `/api/channels`, conexão YouTube e TikTok, refresh |
 | Trabalhos | criação por projeto, consulta, retry, cancelamento, eventos, artefatos, metadados, aprovação e publicação |
@@ -172,10 +166,6 @@ Não há deploy previsto para Vercel, Netlify ou um Nginx com os HTML soltos. A 
 Não existe o fluxo de telas `#/gerador`, `#/youtube` e `#/custos` como menu atual. Essas views antigas, quando ainda existem no código, são alcançadas de dentro de Criar, Produções, Crescimento e Resultados.
 
 ## Problemas comuns
-
-**A página pede login e a senha não é aceita.** Confira o e-mail em `runtime/secrets/admin.json`. A senha não está nesse arquivo. Redefina com `.\setup.ps1 -AdminOnly` e recrie o `cockpit-api`.
-
-**A interface abre sem pedir senha.** O `cockpit-api` está com `COCKPIT_DISABLE_LOGIN=1`.
 
 **`/api/health/ready` não responde.** Veja `docker compose ps` e o log do `cockpit-api`. A API espera o Turbo e o PostgreSQL saudáveis.
 

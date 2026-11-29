@@ -15,7 +15,6 @@ class GatewayContractTests(unittest.TestCase):
         self.main = main
         self.main.DATA_DIR = Path(self.temporary.name)
         self.main.DATABASE = self.main.DATA_DIR / "cockpit.sqlite3"
-        self.main.ADMIN_FILE = self.main.DATA_DIR / "secrets" / "admin.json"
         self.main.RETRY_BASE_SECONDS = 0
         self.main.initialize_database()
 
@@ -44,7 +43,7 @@ class GatewayContractTests(unittest.TestCase):
 
         async def request_version():
             transport = httpx.ASGITransport(app=self.main.app)
-            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
                 return await client.get("/api/version")
 
         response = asyncio.run(request_version())
@@ -84,27 +83,31 @@ class GatewayContractTests(unittest.TestCase):
         self.assertNotIn("unknown", payload)
         self.assertTrue(warnings)
 
-    def test_auth_helpers_store_only_pbkdf2_digest(self):
-        digest = self.main.password_hash("senha segura de teste")
-        self.assertTrue(self.main.verify_password("senha segura de teste", {"name": "Admin", "email": "a@b.test", **digest}))
-        self.assertFalse(self.main.verify_password("outra senha", {"name": "Admin", "email": "a@b.test", **digest}))
+    def _call(self, method, path, base_url="http://localhost:3000", headers=None):
+        import httpx
 
-    def test_password_rotation_invalidates_existing_session(self):
-        initial = {"name": "Admin", "email": "a@b.test", **self.main.password_hash("senha antiga")}
-        self.main.ADMIN_FILE.parent.mkdir(parents=True, exist_ok=True)
-        self.main.ADMIN_FILE.write_text(json.dumps(initial), encoding="utf-8")
-        token = "session-de-teste"
-        with self.main.database() as db:
-            db.execute(
-                "INSERT INTO sessions(token_hash, csrf_token, admin_version, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (self.main.session_token_hash(token), "csrf", self.main.admin_session_version(initial), self.main.now(), "2099-01-01T00:00:00+00:00", self.main.now()),
-            )
-        request = type("Request", (), {"cookies": {"cockpit_session": token}})()
-        self.assertIsNotNone(self.main.session_from_request(request))
+        async def run():
+            transport = httpx.ASGITransport(app=self.main.app)
+            async with httpx.AsyncClient(transport=transport, base_url=base_url) as client:
+                return await client.request(method, path, headers=headers or {})
 
-        rotated = {"name": "Admin", "email": "a@b.test", **self.main.password_hash("senha nova")}
-        self.main.ADMIN_FILE.write_text(json.dumps(rotated), encoding="utf-8")
-        self.assertIsNone(self.main.session_from_request(request))
+        return asyncio.run(run())
+
+    def test_writes_require_local_csrf_header(self):
+        self.assertEqual(self._call("POST", "/api/notifications/read-all").status_code, 403)
+        token = self._call("GET", "/api/auth/session").json()["csrf_token"]
+        response = self._call("POST", "/api/notifications/read-all", headers={"X-CSRF-Token": token})
+        self.assertNotEqual(response.status_code, 403)
+
+    def test_rejects_dns_rebinding_hosts_and_foreign_origins(self):
+        self.assertEqual(self._call("GET", "/api/auth/session", base_url="http://attacker.example:3000").status_code, 403)
+        for base in ("http://127.0.0.1:3000", "http://[::1]:3000", "http://localhost"):
+            self.assertEqual(self._call("GET", "/api/auth/session", base_url=base).status_code, 200, base)
+        token = self._call("GET", "/api/auth/session").json()["csrf_token"]
+        foreign = self._call("POST", "/api/notifications/read-all", headers={"X-CSRF-Token": token, "Origin": "http://attacker.example"})
+        self.assertEqual(foreign.status_code, 403)
+        local = self._call("POST", "/api/notifications/read-all", headers={"X-CSRF-Token": token, "Origin": "http://localhost:3000"})
+        self.assertNotEqual(local.status_code, 403)
 
     def test_youtube_callback_rejects_session_that_did_not_start_oauth(self):
         self.main.oauth_flows["state-test"] = (object(), {}, "session-inicial")
