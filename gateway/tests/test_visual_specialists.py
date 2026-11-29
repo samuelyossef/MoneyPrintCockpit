@@ -45,6 +45,22 @@ class VisualSpecialistsTests(unittest.TestCase):
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=green:s=720x1280:d=0.1", "-frames:v", "1", str(path)], capture_output=True, check=True)
         self.assertGreater(len(specialists.sample_frame(path)), 1000)
 
+    def test_probe_needs_only_ffmpeg(self):
+        import shutil
+        import subprocess
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg unavailable")
+        clip, still = Path(self.temp.name) / "clip.mp4", Path(self.temp.name) / "still.jpg"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=720x1280:d=2", "-f", "lavfi", "-i", "sine=d=2",
+                        "-shortest", "-pix_fmt", "yuv420p", str(clip)], capture_output=True, check=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=green:s=900x1600:d=0.1", "-frames:v", "1", str(still)],
+                       capture_output=True, check=True)
+        with patch.object(shutil, "which", return_value=None):  # ffprobe absence must not matter
+            video, image = specialists.probe(clip), specialists.probe(still)
+        self.assertEqual((video["width"], video["height"], video["audio"]), (720, 1280, True))
+        self.assertAlmostEqual(video["duration"], 2, delta=0.2)
+        self.assertEqual((image["width"], image["height"], image["audio"]), (900, 1600, False))
+
     def test_topic_and_editorial_review_retry_invalid_json(self):
         calls = []
         async def chat(prompt, **kwargs):

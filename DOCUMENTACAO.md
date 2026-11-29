@@ -44,8 +44,9 @@ O modo nativo roda o gateway, o worker de geração, o operador e o MoneyPrinter
 
 Pré-requisitos:
 - Python 3.11 ou mais novo, com `pip install -r gateway/requirements.txt`.
-- FFmpeg no PATH.
+- FFmpeg no PATH. O `ffprobe` não é preciso para o gateway.
 - Um clone do MoneyPrinterTurbo na tag `v1.3.7`, com as dependências dele instaladas. Se existir `.venv` dentro do clone, o iniciador usa esse Python.
+- No ambiente do Turbo, `edge-tts` 7.3.1 (`pip install "edge-tts==7.3.1"`). A 7.2.7, fixada pela tag `v1.3.7`, recebe 403 da Microsoft, e o vídeo falha na narração com "failed to synthesize audio". A 7.4.x removeu o `edge_tts.srt_composer`, que o Turbo importa, e ele nem inicia.
 - `.\setup.ps1 -Native` já executado. O `-Native` pula a parte do Docker e do Growth OS, e o Docker não precisa estar instalado.
 
 ```powershell

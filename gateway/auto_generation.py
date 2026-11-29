@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from uuid import uuid4
 
+import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -989,7 +990,9 @@ async def process_next_item(owner: str) -> bool:
             logger.exception("Falha na preparação do canal %s", item["channel_id"])
         with m.database() as db:
             current = db.execute("SELECT submission_started_at FROM generation_batch_items WHERE id=?", (item["id"],)).fetchone()
-            uncertain = bool(current and current["submission_started_at"])
+            # A POST is only retried after connect failures, so a final connect failure means Turbo never got it.
+            never_sent = isinstance(exc.__cause__, (httpx.ConnectError, httpx.ConnectTimeout))
+            uncertain = bool(current and current["submission_started_at"]) and not never_sent
             persisted = db.execute("SELECT id FROM video_jobs WHERE generation_item_id=?", (item["id"],)).fetchone() if uncertain else None
             if persisted:
                 db.execute(

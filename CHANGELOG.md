@@ -4,6 +4,13 @@ Mudanças relevantes do MoneyPrinter Cockpit são registradas aqui por versão. 
 
 ## [Unreleased]
 
+- Primeiro vídeo completo pelo chat com a nova curadoria; correções encontradas no caminho:
+  - A medição de vídeos usa só o `ffmpeg`, porque o `ffprobe` não é mais necessário no gateway.
+  - O juiz de Visão no OpenRouter pede raciocínio curto e tem folga de tokens, como o Texto.
+  - Configurações deixa de mostrar Pexels, Pixabay ou Coverr como configurados quando a chave é vazia (`[""]`).
+  - Um envio que nem conectou ao Turbo vira falha que pode ser repetida, em vez de "conferir antes de repetir".
+  - A documentação do modo nativo pede `edge-tts` 7.3.1 no Turbo. A 7.2.7 recebe 403 da Microsoft, e a 7.4.x não tem `srt_composer`.
+
 - Modelos baratos e gratuitos primeiro:
   - O padrão do OpenRouter passa a ser `openrouter/free`, que só usa modelos gratuitos.
   - As listas do OpenRouter mostram os modelos gratuitos primeiro, depois do mais barato ao mais caro, com o preço no nome.

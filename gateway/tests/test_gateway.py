@@ -391,7 +391,8 @@ class GatewayContractTests(unittest.TestCase):
         from unittest.mock import patch
         config_dir = self.main.DATA_DIR / "moneyprinter"
         config_dir.mkdir(parents=True, exist_ok=True)
-        (config_dir / "config.toml").write_text('moonshot_api_key = ""\nmoonshot_base_url = ""\npexels_api_keys = []\n', encoding="utf-8")
+        # An empty string inside the list is no key, so Pixabay must stay unconfigured.
+        (config_dir / "config.toml").write_text('moonshot_api_key = ""\nmoonshot_base_url = ""\npexels_api_keys = []\npixabay_api_keys = [""]\n', encoding="utf-8")
         with patch.object(self.main, "detect_moonshot_region", new=self._async_return("china")):
             response = asyncio.run(self.main.update_providers(self.main.ProviderCredentials(moonshot_api_key="sk-test-secret", pexels_api_key="pex-secret")))
         self.assertEqual({key: value for key, value in response.items() if key not in {"restart_required", "turbo_pending_restart"}}, {

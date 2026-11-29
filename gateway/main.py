@@ -647,6 +647,7 @@ from gateway.services.settings import (  # noqa: F401
     PROVIDER_NAMES,
     llm_task,
     llm_chat,
+    OPENROUTER_REASONING_HEADROOM,
     parse_json_object,
     llm_json_object,
 )

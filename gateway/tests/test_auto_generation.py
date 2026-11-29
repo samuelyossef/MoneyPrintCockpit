@@ -327,6 +327,38 @@ class AutoGenerationTests(unittest.TestCase):
                             for _, summary, feedback in adapted[:2]))
         self.assertEqual(adapted[2], (items[0]["channel_id"], "", "O rascunho antigo saiu do tema."))
 
+    def test_turbo_that_refused_the_connection_leaves_a_retryable_failure(self):
+        import httpx
+        auto_generation.create_auto_batch("project", self.payload(
+            channel_ids=["yt"], subject="Ideia", requirements="Tom", script="Texto base.", client_request_id="refused-0001",
+        ))
+
+        async def fake_chat(prompt, **_kwargs):
+            if '"topic"' in prompt:
+                return json.dumps({"topic": "Tema"})
+            if "chave summary" in prompt:
+                return json.dumps({"summary": "ideias"})
+            if '"requirements"' in prompt:
+                return json.dumps({"requirements": "Tom"})
+            return json.dumps({"script": " ".join(["palavra"] * 150)})
+
+        async def refused(*_args, **_kwargs):
+            try:
+                raise httpx.ConnectError("All connection attempts failed")
+            except httpx.ConnectError as exc:
+                raise HTTPException(status_code=503, detail=f"MoneyPrinterTurbo indisponível: {exc}") from exc
+
+        async def fake_terms(*_args, **_kwargs):
+            return ["trees"], 5
+
+        with patch.object(main, "llm_chat", new=fake_chat), patch.object(main, "turbo_request", new=refused), \
+             patch.object(main, "visual_terms", new=fake_terms):
+            asyncio.run(auto_generation.process_next_item("worker"))
+        with main.database() as db:
+            row = db.execute("SELECT id, batch_id, state FROM generation_batch_items").fetchone()
+        self.assertEqual(row["state"], "failed")
+        self.assertEqual(auto_generation.retry_auto_item(row["batch_id"], row["id"]), {"status": "queued"})
+
     def test_two_channels_prepare_and_render_independently(self):
         auto_generation.create_auto_batch("project", self.payload(
             subject="Ideia de base", requirements="Preserve a abertura", script="Texto base para adaptar.",

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import base64
 import asyncio
-import json
 import math
 import re
 import subprocess
@@ -232,13 +231,16 @@ async def download_candidate(candidate: dict[str, Any], item_id: str, scene_inde
 
 
 def probe(path: Path) -> dict[str, Any]:
-    result = subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)], capture_output=True, text=True, timeout=30, check=True)
-    data = json.loads(result.stdout)
-    video = next((stream for stream in data.get("streams", []) if stream.get("codec_type") == "video"), None)
+    """Size, duration and audio from ffmpeg's own stream listing, so ffprobe is not required."""
+    result = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(path)], capture_output=True, text=True,
+                            encoding="utf-8", errors="replace", timeout=30, check=False)
+    video = re.search(r"Stream #[^\n]*Video:[^\n]*?, (\d{2,5})x(\d{2,5})", result.stderr)
     if not video:
         raise ValueError("Arquivo sem imagem")
-    audio = any(stream.get("codec_type") == "audio" for stream in data.get("streams", []))
-    return {"width": int(video.get("width") or 0), "height": int(video.get("height") or 0), "duration": float(data.get("format", {}).get("duration") or 0), "audio": audio}
+    duration = re.search(r"Duration: (\d+):(\d+):([\d.]+)", result.stderr)
+    seconds = int(duration[1]) * 3600 + int(duration[2]) * 60 + float(duration[3]) if duration else 0.0
+    return {"width": int(video[1]), "height": int(video[2]), "duration": seconds,
+            "audio": bool(re.search(r"Stream #[^\n]*Audio:", result.stderr))}
 
 
 def sample_frame(path: Path, second: float = 0) -> bytes:
@@ -304,6 +306,9 @@ async def judge_frame(frame: bytes, prompt: str) -> dict[str, Any]:
         {"type": "text", "text": prompt + '\nResponda apenas JSON: {"approved": true/false, "score": 0-100, "reason": "motivo observável"}.'},
         {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(frame).decode("ascii")}},
     ]}], "max_tokens": 300}
+    if base_url == m.OPENROUTER_BASE_URL:
+        # Routed (free) models may reason first; reasoning counts against max_tokens, as in llm_chat.
+        body.update(reasoning={"effort": "low"}, max_tokens=300 + m.OPENROUTER_REASONING_HEADROOM)
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=120)) as client:
             for attempt in range(3):

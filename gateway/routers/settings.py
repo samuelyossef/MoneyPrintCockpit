@@ -11,6 +11,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 
 from gateway import main as m
+from gateway.visual_specialists import _key as stock_key
 
 router = APIRouter()
 
@@ -56,9 +57,8 @@ def provider_readiness() -> dict[str, Any]:
         "nvidia": 'nvidia_api_key = ""' not in value and "nvidia_api_key" in value,
         "openrouter": bool(m._config_string(value, "openrouter_api_key")),
         "openrouter_text_model": m._config_string(value, "openrouter_text_model") or m.OPENROUTER_DEFAULT_TEXT_MODEL,
-        "pexels": 'pexels_api_keys = []' not in value and "pexels_api_keys" in value,
-        "pixabay": 'pixabay_api_keys = []' not in value and "pixabay_api_keys" in value,
-        "coverr": 'coverr_api_keys = []' not in value and "coverr_api_keys" in value,
+        # Same reading as the curator, so `[""]` is not reported as a configured key.
+        **{bank: bool(stock_key(f"{bank}_api_keys")) for bank in ("pexels", "pixabay", "coverr")},
         "upload_post": 'upload_post_api_key = ""' not in value and "upload_post_api_key" in value,
         "edge_tts": True,
         "moonshot_model": model_match.group(1) if model_match else "",
