@@ -1397,7 +1397,7 @@ window.CKV = (function () {
             <div class="card-bd">
               <div id="genVideoTitle" style="font-size:13px;font-weight:500;color:var(--ink);margin-bottom:10px;min-height:18px"></div>
               <div style="height:7px;border-radius:99px;background:var(--line);overflow:hidden;margin-bottom:14px">
-                <div id="genProgFill" style="height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,var(--accent),#8b5cf6);transition:width .5s ease"></div>
+                <div id="genProgFill" style="height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,var(--accent),color-mix(in oklab,var(--accent) 60%,white));transition:width .5s ease"></div>
               </div>
               <div style="display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted);margin-bottom:16px">
                 <span id="genProgLabel">Aguardando início…</span><span class="mono" id="genProgPct">0%</span>

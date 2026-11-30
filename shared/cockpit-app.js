@@ -73,6 +73,7 @@
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19"/>',
     moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/>',
+    auto: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor" stroke="none"/>',
   };
   const ic = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ""}</svg>`;
 
@@ -80,7 +81,7 @@
   const saved = (() => { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { return {}; } })();
   const S = Object.assign({
     view: "overview", persona: "super", org: "all", ws: "AI Platform", productionFormat: "short", productionTab: "jobs",
-    period: "30d", env: "Produção", theme: "light", soon: null,
+    period: "30d", env: "Produção", theme: "auto", soon: null,
   }, saved);
   const save = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} };
   const scope = () => ({ org: S.org, period: S.period, env: S.env, cfgTab: S.cfgTab, productionFormat: S.productionFormat, productionTab: S.productionTab });
@@ -88,7 +89,13 @@
   const legacyViews = { jobsWorkers: "producoes", agentes: "clientes", growth: "clientes", custos: "resultados", assistant: "overview", crescimento: "clientes" };
   if (legacyViews[S.view]) { S.view = legacyViews[S.view]; save(); }
 
-  document.documentElement.setAttribute("data-theme", S.theme);
+  // S.theme is "auto" (follow the system), "light" or "dark"; the page only ever sees light or dark.
+  const darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
+  const THEME_NAMES = { auto: "automático", light: "claro", dark: "escuro" };
+  const applyTheme = () => document.documentElement.setAttribute("data-theme",
+    S.theme === "dark" || (S.theme === "auto" && darkScheme.matches) ? "dark" : "light");
+  darkScheme.addEventListener("change", () => { if (S.theme === "auto") applyTheme(); });
+  applyTheme();
 
   /* ── sidebar ────────────────────────────────── */
   function renderSidebar() {
@@ -124,7 +131,7 @@
       <div class="top-right">
         <span class="top-status" title="${safe(`LLM: ${llm} · Gateway: ${status.gateway || "verificando"} · ${(status.environment || "local").toLowerCase()}`)}"><span class="dot" style="background:${!status.turbo ? "var(--muted-2)" : status.turbo === "online" ? (active ? "#FF9F0A" : "#34C759") : "#FF3B30"}"></span>${safe(!status.turbo ? "Verificando…" : active ? task : status.turbo === "online" ? "Tudo funcionando" : "Turbo offline")}</span>
         <button class="icon-btn assistant-panel-toggle" id="assistantPanelToggle" type="button" aria-label="Abrir chat do assistente" aria-expanded="false" title="Abrir chat do assistente">${ic("spark")}<span>Chat</span></button>
-        <button class="icon-btn" id="themeBtn" aria-label="Alternar tema">${ic(S.theme === "dark" ? "sun" : "moon")}</button>
+        <button class="icon-btn" id="themeBtn" aria-label="Tema: ${THEME_NAMES[S.theme] || THEME_NAMES.auto}. Clique para trocar." title="Tema: ${THEME_NAMES[S.theme] || THEME_NAMES.auto}">${ic(S.theme === "dark" ? "moon" : S.theme === "light" ? "sun" : "auto")}</button>
         <div class="ctx">
           <button class="icon-btn" data-pop="notifPop" aria-label="Notificações">${ic("bell")}</button>
           <div class="pop to-right" id="notifPop" style="min-width:320px">
@@ -236,8 +243,9 @@
     }
     const toast = t.closest("[data-toast]"); if (toast) { showToast(toast.dataset.toast); return; }
     if (t.closest("#themeBtn")) {
-      S.theme = S.theme === "dark" ? "light" : "dark";
-      document.documentElement.setAttribute("data-theme", S.theme);
+      S.theme = { auto: "light", light: "dark" }[S.theme] || "auto";
+      applyTheme();
+      showToast(`Tema ${THEME_NAMES[S.theme]}`);
       save(); renderTopbar(); bindTopbar(); return;
     }
     if (t.closest("#sbCollapse")) { document.body.classList.toggle("sidebar-collapsed"); return; }

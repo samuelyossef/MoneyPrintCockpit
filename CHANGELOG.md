@@ -9,6 +9,7 @@ Mudanças relevantes do MoneyPrinter Cockpit são registradas aqui por versão. 
   - **Barra lateral:** itens com ícones azuis e o item ativo preenchido de azul. Configurações e Sistema (logs) vêm da barra do topo para a lateral; "Produções" passa a se chamar "Biblioteca". Recolher a lateral agora é animado.
   - **Barra do topo:** os quatro selos de estado viram uma linha discreta ("Tudo funcionando", a tarefa ativa ou "Turbo offline"). O LLM e o ambiente ficam na dica ao passar o mouse.
   - **Botões:** o principal passa a ser azul.
+  - **Tema:** o botão de tema alterna entre automático (padrão, segue o sistema e muda junto com ele), claro e escuro. A barra de progresso da geração deixa o roxo e usa tons do azul de destaque.
 
 - Remove a autenticação local do Cockpit: as páginas de login/cadastro, credenciais de administrador, sessões e rotas de autenticação saem do produto. O bootstrap local passa a fornecer somente o token CSRF interno, preservando a proteção contra mutações originadas por outros sites e as autorizações externas de YouTube/TikTok.
 
