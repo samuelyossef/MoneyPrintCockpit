@@ -34,7 +34,7 @@ Abra [http://127.0.0.1:3000/](http://127.0.0.1:3000/). O cockpit abre diretament
 | --- | --- |
 | `npm start` | `docker compose up -d --wait` |
 | `npm run static` | `node server.js`, apenas o protótipo |
-| `.\iniciar-nativo.ps1 -MptDir <pasta>` | modo nativo, sem Docker (veja abaixo) |
+| `.\iniciar-nativo.ps1 [-MptDir <pasta>]` | modo nativo, sem Docker (veja abaixo) |
 | `docker compose ps` | estado dos serviços |
 | `docker compose logs cockpit-operator --tail 100` | log do agendador |
 
@@ -51,9 +51,11 @@ Pré-requisitos:
 
 ```powershell
 .\setup.ps1 -Native
-git clone --branch v1.3.7 https://github.com/harry0703/MoneyPrinterTurbo.git C:\MoneyPrinterTurbo
-.\iniciar-nativo.ps1 -MptDir C:\MoneyPrinterTurbo
+git clone --branch v1.3.7 https://github.com/harry0703/MoneyPrinterTurbo.git runtime\MoneyPrinterTurbo
+.\iniciar-nativo.ps1
 ```
+
+Sem `-MptDir` (nem a variável `MPT_DIR`), o iniciador usa `runtime\MoneyPrinterTurbo`. Não deixe o clone numa pasta temporária: a limpeza do Windows apaga arquivos do `.venv`, e o Turbo para de iniciar com `No module named ...`.
 
 O que o iniciador faz:
 - Grava `<MptDir>\config.toml` a partir de `runtime\moneyprinter\config.toml`, sem Redis e escutando só em `127.0.0.1`.

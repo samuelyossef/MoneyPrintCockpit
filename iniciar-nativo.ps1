@@ -1,8 +1,8 @@
 # Inicia o MoneyPrinter Cockpit sem Docker: gateway, worker de geração, operador e MoneyPrinterTurbo.
-# Uso: .\iniciar-nativo.ps1 -MptDir C:\caminho\MoneyPrinterTurbo   (clone da tag v1.3.7)
+# Uso: .\iniciar-nativo.ps1 [-MptDir C:\caminho\MoneyPrinterTurbo]   (clone da tag v1.3.7; padrão: runtime\MoneyPrinterTurbo)
 # shortcut: sem supervisor, um processo que cai não reinicia; trocar pela casca Tauri na Fase 2.
 param(
-  [string]$MptDir = $env:MPT_DIR,
+  [string]$MptDir = $(if ($env:MPT_DIR) { $env:MPT_DIR } else { Join-Path $PSScriptRoot 'runtime\MoneyPrinterTurbo' }),
   [string]$Python = 'python'
 )
 $ErrorActionPreference = 'Stop'

@@ -6,6 +6,7 @@ Mudanças relevantes do MoneyPrinter Cockpit são registradas aqui por versão. 
 
 - Remove a autenticação local do Cockpit: as páginas de login/cadastro, credenciais de administrador, sessões e rotas de autenticação saem do produto. O bootstrap local passa a fornecer somente o token CSRF interno, preservando a proteção contra mutações originadas por outros sites e as autorizações externas de YouTube/TikTok.
 
+- `iniciar-nativo.ps1` passa a usar `runtime\MoneyPrinterTurbo` quando `-MptDir` e `MPT_DIR` não são informados.
 - O player da tela de Vídeos deixa de abrir mudo. O vídeo final sempre teve a narração, mas o atributo `muted` fazia parecer que saía sem voz. A miniatura pequena continua muda.
 
 - Primeiro vídeo completo pelo chat com a nova curadoria; correções encontradas no caminho:
