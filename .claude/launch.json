@@ -4,6 +4,12 @@
     {
       "name": "start",
       "url": "http://localhost:3000"
+    },
+    {
+      "name": "static",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["server.js"],
+      "port": 3100
     }
   ]
 }
