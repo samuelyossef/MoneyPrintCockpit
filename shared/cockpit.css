@@ -479,3 +479,15 @@ body.assistant-panel-expanded .assistant-panel { width: min(960px, 100vw); }
   .assistant-panel { width: 100vw; max-width: 100vw; }
 }
 .create-entry-card { width: min(100%, 960px); margin-inline: auto; }
+
+/* ── Criar: chat + painel "Em produção" ────────── */
+.criar-shell { align-items: start; }
+.criar-shell .assistant-chat-shell { margin-top: 0; }
+.criar-inspector { display: flex; flex-direction: column; min-height: 0; }
+@media (max-width: 1150px) { .criar-shell { grid-template-columns: 1fr; } }
+
+/* ── Biblioteca: grade unificada com status ────── */
+.bib-card { appearance: none; border: 0; background: transparent; padding: 0; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; border-radius: 10px; }
+.bib-card:hover .vid-thumb { box-shadow: 0 0 0 1px var(--border-strong); }
+.bib-card.is-selected { outline: 2px solid var(--accent); outline-offset: 3px; }
+.bib-job-thumb { background: var(--rail-2); }

@@ -25,11 +25,11 @@
    */
   const VIEWS = {
     overview:  { title: "Início", sub: "Estado do MoneyPrinter em tempo real", render: V.overview },
-    criar:     { title: "Criar", sub: "Escolha um canal e o formato do vídeo", render: F.criar },
-    producoes: { title: "Produções", sub: "Trabalhos, revisões, biblioteca e publicação", render: F.producoes },
+    criar:     { title: "Criar", sub: "Converse com o assistente para montar e colocar o vídeo na fila", render: F.criar },
+    producoes: { title: "Biblioteca", sub: "Vídeos prontos, em produção e publicados", render: F.producoes },
     clientes:  { title: "Canais", sub: "Contas, perfis e automação", render: F.canais },
     resultados: { title: "Resultados", sub: "Métricas dos canais e vídeos publicados", render: F.resultados },
-    logs:      { title: "Logs e traces", sub: "Fluxo de eventos, erros e latência por requisição", render: V.logs },
+    logs:      { title: "Sistema", sub: "Visão geral, resultados, jobs, notificações, logs e automação", render: F.sistema },
     notificacoes: { title: "Notificações", sub: "Alertas de geração, provedores e sistema", render: V.notificacoes },
     custos:    { title: "Analytics", sub: "Desempenho da plataforma e dos canais conectados", render: V.custosIA },
     config:    { title: "Configurações", sub: "Preferências da conta, notificações e integrações", render: V.configuracoes },
@@ -40,16 +40,16 @@
     jobsWorkers: { title: "Jobs e workers", sub: "Trabalhos na fila, em andamento ou com falha", render: V.jobsWorkers },
   };
 
+  // Navegação reduzida a Criar, Biblioteca, Canais e Configurações — o resto (visão geral,
+  // resultados, jobs, notificações, logs e Growth OS) mora em Sistema, fora do caminho de
+  // quem só quer fazer o vídeo (design: MoneyPrinter Cockpit UI canvas).
   const NAV = {
     super: [
       { section: "Vídeos", items: [
-        { v: "overview", label: "Início", icon: "grid" },
         { v: "criar", label: "Criar", icon: "spark" },
         { v: "producoes", label: "Biblioteca", icon: "yt", get count() { return D.PENDING_JOBS && D.PENDING_JOBS.length ? String(D.PENDING_JOBS.length) : ""; } },
         { v: "clientes", label: "Canais", icon: "users", get count() { return D.CHANNELS.length ? String(D.CHANNELS.length) : ""; } },
-        { v: "resultados", label: "Resultados", icon: "activity" },
       ]},
-      // Settings and logs moved here from the topbar, which now only carries status and quick actions.
       { section: "App", items: [
         { v: "config", label: "Configurações", icon: "settings" },
         { v: "logs", label: "Sistema", icon: "logs" },
@@ -80,13 +80,15 @@
   /* ── estado ─────────────────────────────────── */
   const saved = (() => { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { return {}; } })();
   const S = Object.assign({
-    view: "overview", persona: "super", org: "all", ws: "AI Platform", productionFormat: "short", productionTab: "jobs",
+    view: "criar", persona: "super", org: "all", ws: "AI Platform",
     period: "30d", env: "Produção", theme: "auto", soon: null,
   }, saved);
   const save = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} };
-  const scope = () => ({ org: S.org, period: S.period, env: S.env, cfgTab: S.cfgTab, productionFormat: S.productionFormat, productionTab: S.productionTab });
+  const scope = () => ({ org: S.org, period: S.period, env: S.env, cfgTab: S.cfgTab, sistemaTab: S.sistemaTab, bibFilter: S.bibFilter });
   const legacyAssistant = S.view === "assistant";
-  const legacyViews = { jobsWorkers: "producoes", agentes: "clientes", growth: "clientes", custos: "resultados", assistant: "overview", crescimento: "clientes" };
+  // Overview, Resultados, Jobs, Notificações, Analytics, Growth OS and Agentes no longer have
+  // their own nav entry: they live as tabs inside Sistema (see F.sistema in cockpit-flow.js).
+  const legacyViews = { overview: "logs", resultados: "logs", jobsWorkers: "logs", agentes: "logs", growth: "logs", custos: "logs", notificacoes: "logs", assistant: "overview", crescimento: "logs" };
   if (legacyViews[S.view]) { S.view = legacyViews[S.view]; save(); }
 
   // S.theme is "auto" (follow the system), "light" or "dark"; the page only ever sees light or dark.
@@ -202,6 +204,7 @@
   D.__refresh = refresh; // lets moneyprinter-runtime.js repaint after syncing real video data
   D.__go = go; // lets moneyprinter-runtime.js jump to Visão geral once a video finishes
   D.__refreshTopbar = () => { renderTopbar(); bindTopbar(); }; // topbar-only repaint, keeps form fields intact
+  D.__refreshBiblioteca = () => { if (S.view === "producoes") renderView(); }; // repaints the grid with the current filter after a job/video changes
 
   /* ── popovers ───────────────────────────────── */
   function closePops() { document.querySelectorAll(".pop.is-open").forEach(p => p.classList.remove("is-open")); }
@@ -228,11 +231,62 @@
     const goto = t.closest("[data-goto]"); if (goto) { if (goto.dataset.jobId) D.__openJob?.(goto.dataset.jobId); else go(goto.dataset.goto); return; }
     const library = t.closest("[data-open-library]");
     if (library) {
-      S.productionFormat = library.dataset.libraryKind === "horiz" ? "long" : "short";
-      S.productionTab = "library"; go("producoes");
-      const select = document.getElementById("ytLibrarySelect");
-      if (select) select.value = library.dataset.openLibrary;
-      select?.scrollIntoView({ block: "nearest" });
+      const format = library.dataset.libraryKind === "horiz" ? "long" : "short";
+      go("producoes");
+      const slot = document.getElementById("bibPublishSlot");
+      if (slot) {
+        slot.innerHTML = V.libraryCard(format);
+        slot.hidden = false;
+        if (window.MoneyPrinterRuntime) window.MoneyPrinterRuntime.bindYoutubeLibraryPublish(document.getElementById("viewBody"), showToast);
+        const select = document.getElementById("ytLibrarySelect");
+        if (select && library.dataset.openLibrary) select.value = library.dataset.openLibrary;
+        slot.scrollIntoView({ block: "nearest" });
+      }
+      return;
+    }
+    const bibFilterBtn = t.closest("[data-bib-filter]");
+    if (bibFilterBtn) { S.bibFilter = bibFilterBtn.dataset.bibFilter; save(); renderView(); return; }
+    const bibCard = t.closest("[data-bib-item]");
+    if (bibCard) {
+      const item = F.producoes.items()[+bibCard.dataset.bibItem];
+      document.querySelectorAll("#bibGrid [data-bib-item]").forEach(el => el.classList.toggle("is-selected", el === bibCard));
+      const slot = document.getElementById("bibInspectorBody");
+      if (slot) slot.innerHTML = F.producoes.inspector(item);
+      return;
+    }
+    const bibDel = t.closest("[data-bib-del-kind]");
+    if (bibDel) {
+      const kind = bibDel.dataset.bibDelKind, idx = +bibDel.dataset.bibDelIdx;
+      const entry = D.VIDEOS[kind][idx];
+      const jobId = entry && entry[4];
+      (jobId && window.MoneyPrinterRuntime ? window.MoneyPrinterRuntime.deleteJob(jobId) : Promise.resolve(D.VIDEOS[kind].splice(idx, 1)))
+        .then(() => { showToast("Vídeo excluído"); renderView(); })
+        .catch(error => showToast(error.message));
+      return;
+    }
+    const openJobBtn = t.closest("[data-open-job]"); if (openJobBtn) { D.__openJob?.(openJobBtn.dataset.openJob); return; }
+    const stopJobBtn = t.closest("[data-stop-job]");
+    if (stopJobBtn) {
+      if (!confirm("Parar esta geração? O vídeo em andamento será perdido.")) return;
+      window.MoneyPrinterRuntime.stopJob(stopJobBtn.dataset.stopJob).then(() => { showToast("Geração interrompida."); renderView(); }).catch(error => showToast(error.message));
+      return;
+    }
+    const retryJobBtn = t.closest("[data-retry-job]");
+    if (retryJobBtn) {
+      window.MoneyPrinterRuntime.retryJob(retryJobBtn.dataset.retryJob).then(() => { showToast("Job reenviado para o Turbo"); renderView(); }).catch(error => showToast(error.message));
+      return;
+    }
+    const deleteJobBtn = t.closest("[data-delete-job]");
+    if (deleteJobBtn) {
+      if (!confirm("Excluir este job? Essa ação não pode ser desfeita.")) return;
+      window.MoneyPrinterRuntime.deleteJob(deleteJobBtn.dataset.deleteJob).then(() => { showToast("Job excluído"); renderView(); }).catch(error => showToast(error.message));
+      return;
+    }
+    const sistemaTabBtn = t.closest("[data-sistema-tab]");
+    if (sistemaTabBtn) {
+      S.sistemaTab = sistemaTabBtn.dataset.sistemaTab; save();
+      document.querySelectorAll("#sistemaTabs [data-sistema-tab]").forEach(el => el.classList.toggle("is-active", el === sistemaTabBtn));
+      document.querySelectorAll("[data-sistema-pane]").forEach(pane => { pane.hidden = pane.dataset.sistemaPane !== sistemaTabBtn.dataset.sistemaTab; });
       return;
     }
     const copy = t.closest("[data-copy]");
@@ -351,7 +405,7 @@
   document.addEventListener("keydown", event => { if (event.key === "Escape" && document.body.classList.contains("assistant-panel-open")) setAssistantPanelOpen(false); });
 
   /* ── organização: página, edição e criação ──── */
-  let draft = null, orgSnapshot = null, draftCh = null, chSnapshot = null;
+  let draft = null, orgSnapshot = null, draftCh = null, chSnapshot = null, criarPoll = null;
   function currentOrg() {
     if (S.view === "orgnew") return draft;
     if (S.view === "org" && S.orgEditing) return V.orgRec(S.orgName);
@@ -575,35 +629,32 @@
   }
 
   /* ── comportamentos por view ────────────────── */
+  const JOB_STATE_LABELS = { queued: "Na fila", running: "Gerando…", failed: "Falhou", interrupted: "Interrompido" };
+  function paintCriarInspector() {
+    const box = document.getElementById("criarInspectorBody");
+    if (!box) return;
+    const jobs = D.PENDING_JOBS || [];
+    box.innerHTML = jobs.length ? jobs.map(j => `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)">
+        <div style="min-width:0">
+          <div style="font-weight:500;color:var(--ink);font-size:13px">${safe(j.subject)}</div>
+          <div style="font-size:11.5px;color:var(--muted)">${safe(j.format === "long" ? "Vídeo longo" : "Short")} · ${safe(JOB_STATE_LABELS[j.state] || j.state)}${j.error ? " — " + safe(j.error) : ""}</div>
+        </div>
+        <button class="btn sm" type="button" data-open-job="${safe(j.id)}">Abrir</button>
+      </div>`).join("") : `<div class="card-note">Nada em andamento agora.</div>`;
+  }
   function afterRender() {
     const body = document.getElementById("viewBody");
-    const createRoot = body.querySelector("#createRoot");
-    if (createRoot) {
-      const channel = createRoot.querySelector("#createChannel"), format = createRoot.querySelector("#createFormat"), next = createRoot.querySelector("#createContinue"), note = createRoot.querySelector("#createProfileNote");
-      const update = () => {
-        const selected = D.CHANNELS.find(item => item.id === channel.value);
-        const longAllowed = selected && selected.platform === "YouTube";
-        format.querySelector('[value="long"]').disabled = !longAllowed;
-        if (!longAllowed && format.value === "long") format.value = "short";
-        next.disabled = !selected;
-        note.textContent = selected ? `${selected.name} · ${format.value === "long" ? "Vídeo longo" : "Short"} · voz, legendas e duração virão do perfil do canal.` : "O perfil do canal preencherá voz, legendas, duração e parâmetros do vídeo.";
-      };
-      channel.addEventListener("change", update); format.addEventListener("change", update);
-      next.addEventListener("click", () => {
-        if (!channel.value) return;
-        window.MoneyPrinterRuntime.selectCreateChannel(format.value, channel.value);
-        go(format.value === "long" ? "gerador" : "youtube");
-      });
-      update();
-    }
-    const productionTabs = body.querySelector("#productionTabs");
-    if (productionTabs) productionTabs.addEventListener("click", event => {
-      const tab = event.target.closest("[data-production-tab]"); if (!tab) return;
-      S.productionTab = tab.dataset.productionTab; save();
-      productionTabs.querySelectorAll("[data-production-tab]").forEach(item => item.classList.toggle("is-active", item === tab));
-      body.querySelectorAll("[data-production-pane]").forEach(pane => { pane.hidden = pane.dataset.productionPane !== tab.dataset.productionTab; });
-    });
-    body.querySelectorAll("[data-library-format]").forEach(tab => tab.addEventListener("click", () => { S.productionFormat = tab.dataset.libraryFormat; S.productionTab = "library"; save(); renderView(); }));
+    if (window.MoneyPrinterRuntime) window.MoneyPrinterRuntime.bindAssistantChat(body);
+    const criarInspector = body.querySelector("#criarInspectorBody");
+    if (criarInspector) {
+      paintCriarInspector();
+      if (criarPoll) clearInterval(criarPoll);
+      criarPoll = setInterval(() => {
+        if (!document.body.contains(criarInspector)) { clearInterval(criarPoll); criarPoll = null; return; }
+        window.MoneyPrinterRuntime.syncVideos().then(() => { paintCriarInspector(); renderSidebar(); });
+      }, 6000);
+    } else if (criarPoll) { clearInterval(criarPoll); criarPoll = null; }
     const channelLanguage = body.querySelector('[data-cfield="language"]');
     const channelVoices = [...body.querySelectorAll('[data-vfield$=".voice_name"]')];
     const syncChannelVoices = () => {

@@ -416,10 +416,11 @@
         return (completed.find(item => item.job.format === format && (!channelId || (item.job.publications || []).some(publication => publication.channel_id === channelId))) || {}).job || null;
       };
       window.CK.LATEST_JOB = { long: latestOf("long"), short: latestOf("short") };
-      // A full repaint of Produções would rebind its workers and restart this sync.
+      // A full repaint of Biblioteca would lose the selected filter/card; refresh its grid in place instead.
+      const bibliotecaRoot = document.querySelector("#bibliotecaRoot");
       const videoBody = document.querySelector("#vidBody");
-      if (videoBody && document.querySelector("#productionsRoot")) {
-        videoBody.innerHTML = window.CKV.videoGrids("all");
+      if (bibliotecaRoot) {
+        if (window.CK.__refreshBiblioteca) window.CK.__refreshBiblioteca();
         const library = document.querySelector("#ytLibrarySelect");
         if (library) {
           const selected = library.value;
@@ -431,7 +432,7 @@
       renderPendingJobs();
       resumeActiveJob();
       clearTimeout(syncTimer);
-      if (pending.some(job => job.state === "queued" || job.state === "running") || document.querySelector("#productionsRoot")) {
+      if (pending.some(job => job.state === "queued" || job.state === "running") || bibliotecaRoot) {
         syncTimer = setTimeout(syncVideos, 15000);
       }
     } catch (_) { /* Gateway/Turbo offline: keep last known videos on screen. */ }
@@ -1884,5 +1885,5 @@
     generator.querySelector("#genBatchResults")?.scrollIntoView({ block: "nearest" });
   }
   window.CK.__openJob = jobId => openJob(jobId).catch(error => { if (lastNotify) lastNotify(error.message); });
-  window.MoneyPrinterRuntime = { request, establishRuntime, syncNotifications, bindGenerator, deleteJob, retryJob, stopJob, bindConfigSettings, bindYoutubeLibraryPublish, connectChannel, channelAction, saveChannel, selectCreateChannel, bindAgents, bindAssistantChat, bindGrowth, bindAnalytics, bindJobsWorkers, bindLogs };
+  window.MoneyPrinterRuntime = { request, establishRuntime, syncNotifications, syncVideos, bindGenerator, deleteJob, retryJob, stopJob, bindConfigSettings, bindYoutubeLibraryPublish, connectChannel, channelAction, saveChannel, selectCreateChannel, bindAgents, bindAssistantChat, bindGrowth, bindAnalytics, bindJobsWorkers, bindLogs };
 }());
