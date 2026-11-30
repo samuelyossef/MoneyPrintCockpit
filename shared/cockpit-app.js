@@ -42,12 +42,17 @@
 
   const NAV = {
     super: [
-      { section: "Trabalho", items: [
+      { section: "Vídeos", items: [
         { v: "overview", label: "Início", icon: "grid" },
         { v: "criar", label: "Criar", icon: "spark" },
-        { v: "producoes", label: "Produções", icon: "yt", get count() { return D.PENDING_JOBS && D.PENDING_JOBS.length ? String(D.PENDING_JOBS.length) : ""; } },
-        { v: "clientes", label: "Canais", icon: "building", get count() { return D.CHANNELS.length ? String(D.CHANNELS.length) : ""; } },
+        { v: "producoes", label: "Biblioteca", icon: "yt", get count() { return D.PENDING_JOBS && D.PENDING_JOBS.length ? String(D.PENDING_JOBS.length) : ""; } },
+        { v: "clientes", label: "Canais", icon: "users", get count() { return D.CHANNELS.length ? String(D.CHANNELS.length) : ""; } },
         { v: "resultados", label: "Resultados", icon: "activity" },
+      ]},
+      // Settings and logs moved here from the topbar, which now only carries status and quick actions.
+      { section: "App", items: [
+        { v: "config", label: "Configurações", icon: "settings" },
+        { v: "logs", label: "Sistema", icon: "logs" },
       ]},
     ],
   };
@@ -91,7 +96,7 @@
     const runtime = D.__runtime || {};
     const who = [runtime.name || "Cockpit local", "Operação local", "CL"];
     document.getElementById("sidebar-root").innerHTML = `
-      <div class="sb-brand"><span class="brand-label"></span>
+      <div class="sb-brand"><span class="brand-label">MoneyPrinter</span>
         <button class="icon-btn sb-collapse" id="sbCollapse" aria-label="Recolher menu">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
       </div>
@@ -117,13 +122,8 @@
     document.getElementById("topbar-root").innerHTML = `
       <button class="icon-btn menu-toggle" id="menuToggle" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
       <div class="top-right">
-        <span class="top-pill"><span class="dot"></span> ${safe((status.environment || "local").toLowerCase())}</span>
-        <span class="top-pill"><span class="dot" style="background:${status.turbo === "online" ? "var(--ok)" : "var(--warn)"}"></span> Gateway: ${safe(status.gateway || "verificando")}</span>
-        <span class="top-pill">LLM: <b style="font-weight:600">${safe(llm)}</b></span>
-        <span class="top-pill"><span class="dot" style="background:${active ? "var(--warn)" : "var(--ok)"}"></span> ${safe(task)}</span>
+        <span class="top-status" title="${safe(`LLM: ${llm} · Gateway: ${status.gateway || "verificando"} · ${(status.environment || "local").toLowerCase()}`)}"><span class="dot" style="background:${!status.turbo ? "var(--muted-2)" : status.turbo === "online" ? (active ? "#FF9F0A" : "#34C759") : "#FF3B30"}"></span>${safe(!status.turbo ? "Verificando…" : active ? task : status.turbo === "online" ? "Tudo funcionando" : "Turbo offline")}</span>
         <button class="icon-btn assistant-panel-toggle" id="assistantPanelToggle" type="button" aria-label="Abrir chat do assistente" aria-expanded="false" title="Abrir chat do assistente">${ic("spark")}<span>Chat</span></button>
-        <button class="icon-btn" type="button" data-view="config" aria-label="Configurações" title="Configurações">${ic("settings")}</button>
-        <button class="icon-btn" type="button" data-view="logs" aria-label="Logs e traces" title="Logs e traces">${ic("logs")}</button>
         <button class="icon-btn" id="themeBtn" aria-label="Alternar tema">${ic(S.theme === "dark" ? "sun" : "moon")}</button>
         <div class="ctx">
           <button class="icon-btn" data-pop="notifPop" aria-label="Notificações">${ic("bell")}</button>

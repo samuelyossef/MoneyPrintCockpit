@@ -4,6 +4,12 @@ Mudanças relevantes do MoneyPrinter Cockpit são registradas aqui por versão. 
 
 ## [Unreleased]
 
+- Visual no estilo da Apple:
+  - **Base:** fonte do sistema, um só azul de destaque (#0066CC; #4DA3FF no tema escuro) e paleta de cinzas nova nos dois temas.
+  - **Barra lateral:** itens com ícones azuis e o item ativo preenchido de azul. Configurações e Sistema (logs) vêm da barra do topo para a lateral; "Produções" passa a se chamar "Biblioteca". Recolher a lateral agora é animado.
+  - **Barra do topo:** os quatro selos de estado viram uma linha discreta ("Tudo funcionando", a tarefa ativa ou "Turbo offline"). O LLM e o ambiente ficam na dica ao passar o mouse.
+  - **Botões:** o principal passa a ser azul.
+
 - Remove a autenticação local do Cockpit: as páginas de login/cadastro, credenciais de administrador, sessões e rotas de autenticação saem do produto. O bootstrap local passa a fornecer somente o token CSRF interno, preservando a proteção contra mutações originadas por outros sites e as autorizações externas de YouTube/TikTok.
 
 - `iniciar-nativo.ps1` passa a usar `runtime\MoneyPrinterTurbo` quando `-MptDir` e `MPT_DIR` não são informados.
