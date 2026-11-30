@@ -87,7 +87,7 @@ async def nvidia_model_catalog() -> dict[str, Any]:
     catalog_status = "unavailable"
     try:
         # /v1/models answers without a key, so the full provider catalog shows even before setup.
-        async with httpx.AsyncClient(timeout=httpx.Timeout(10)) as client:
+        async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(10)) as client:
             response = await client.get(f"{m.NVIDIA_BASE_URL}/models", headers={"Authorization": f"Bearer {key}"} if key else {})
         if response.status_code == 200:
             data = response.json().get("data", [])
@@ -132,7 +132,7 @@ async def openrouter_model_catalog(function: str = "text") -> dict[str, Any]:
     models: list[dict[str, Any]] = []
     catalog_status = "unavailable"
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(15)) as client:
+        async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(15)) as client:
             response = await client.get(f"{m.OPENROUTER_BASE_URL}{OPENROUTER_CATALOG_PATHS[function]}")
         if response.status_code == 200:
             for item in response.json().get("data", []):
@@ -260,7 +260,7 @@ async def moonshot_model_catalog() -> dict[str, Any]:
     checked_at = m.now()
     if key:
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(10)) as client:
+            async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(10)) as client:
                 response = await client.get(f"{base_url}/models", headers={"Authorization": f"Bearer {key}"})
             if response.status_code == 200:
                 data = response.json().get("data", [])
@@ -428,7 +428,7 @@ async def llm_chat(
             body["max_tokens"] = max_tokens + OPENROUTER_REASONING_HEADROOM
     read_timeout = m.NVIDIA_GENERATION_READ_TIMEOUT_SECONDS if provider == "nvidia" else 180
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=read_timeout)) as client:
+        async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(30, read=read_timeout)) as client:
             response = await m.send_with_retry(client, "POST", f"{base_url}/chat/completions", headers={"Authorization": f"Bearer {key}"}, json=body)
             if provider == "openrouter" and "max_tokens" in body and _thought_without_answer(response):
                 # Routed models differ in how much they think; one retry with a much larger budget.

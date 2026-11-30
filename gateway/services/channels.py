@@ -253,7 +253,7 @@ async def upload_post_request(method: str, path: str, **kwargs: Any) -> dict[str
     if not key:
         raise HTTPException(status_code=409, detail="Configure a chave Upload-Post em Configurações para usar canais TikTok.")
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30)) as client:
+        async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(30)) as client:
             response = await m.send_with_retry(client, method, f"{m.UPLOAD_POST_BASE}{path}", headers={"Authorization": f"Apikey {key}"}, **kwargs)
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=503, detail=f"Upload-Post indisponível: {exc}") from exc
@@ -381,7 +381,7 @@ async def tiktok_upload(username: str, video_path: Path, metadata: dict[str, Any
     form = {"user": username, "platform[]": "tiktok", "title": caption, "privacy_level": privacy_level, "is_aigc": "true", "async_upload": "true"}
     # ponytail: whole file in memory (Shorts are tens of MB); stream it if long videos start pushing gateway RAM.
     files = {"video": ("video.mp4", video_path.read_bytes(), "video/mp4")}
-    async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=300)) as client:
+    async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(30, read=300)) as client:
         response = await client.post(f"{m.UPLOAD_POST_BASE}/api/upload", headers={"Authorization": f"Apikey {m.config_value('upload_post_api_key')}"}, data=form, files=files)
     if 400 <= response.status_code < 500:
         raise m.PublishRejected(f"Upload-Post recusou o envio ({response.status_code}): {response.text[:300]}")

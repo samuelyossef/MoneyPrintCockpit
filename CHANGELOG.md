@@ -4,6 +4,10 @@ Mudanças relevantes do MoneyPrinter Cockpit são registradas aqui por versão. 
 
 ## [Unreleased]
 
+- Tela Criar no formato de chat: o assistente fica no centro e, ao lado, o painel "Em produção" (vídeo gerando, fila e prontos recentes), atualizado pela sincronização de vídeos. O formulário antigo continua em "Criar com formulário". Os balões do chat seguem o novo visual.
+- O chat da tela Criar e o do painel lateral mostram a mesma conversa. Antes, um não via as mensagens do outro.
+- Desempenho: o Cockpit abre sem tela em branco, porque a barra lateral e a barra do topo aparecem antes de `/api/status` responder. O gateway passa a criar o contexto SSL uma só vez. Antes, cada cliente HTTP recarregava o pacote de certificados (2 a 10 s no Windows) e travava todas as requisições: as chamadas da abertura caíram de 3 a 5 s para cerca de 0,2 s.
+
 - Segurança: o gateway recusa `Host` e, nas escritas, `Origin` que não sejam `localhost`, `127.0.0.1` ou `::1`, o que bloqueia DNS rebinding. Outros nomes podem ser liberados em `COCKPIT_ALLOWED_HOSTS`. A regra veio do `origin/master`.
 
 - Visual no estilo da Apple:

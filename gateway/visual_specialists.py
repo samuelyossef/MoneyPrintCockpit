@@ -56,7 +56,7 @@ def _safe_url(url: str) -> bool:
 
 
 async def _get_json(url: str, *, params: dict[str, Any], headers: dict[str, str] | None = None) -> dict[str, Any]:
-    async with httpx.AsyncClient(timeout=25, follow_redirects=False) as client:
+    async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=25, follow_redirects=False) as client:
         response = await client.get(url, params=params, headers=headers)
         response.raise_for_status()
         data = response.json()
@@ -183,7 +183,7 @@ async def fetch_preview(url: str) -> bytes:
     if not _safe_url(url):
         return b""
     try:
-        async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
+        async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=20, follow_redirects=False) as client:
             response = await client.get(url)
             response.raise_for_status()
     except httpx.HTTPError:
@@ -203,7 +203,7 @@ async def download_candidate(candidate: dict[str, Any], item_id: str, scene_inde
     extension = "jpg" if candidate["kind"] == "image" else "mp4"
     target = material_root(item_id) / f"scene{scene_index:03d}option{alternative_index}.{extension}"
     target.parent.mkdir(parents=True, exist_ok=True)
-    async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=120), follow_redirects=False) as client:
+    async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(30, read=120), follow_redirects=False) as client:
         for _ in range(3):
             async with client.stream("GET", url) as response:
                 if response.is_redirect:
@@ -310,7 +310,7 @@ async def judge_frame(frame: bytes, prompt: str) -> dict[str, Any]:
         # Routed (free) models may reason first; reasoning counts against max_tokens, as in llm_chat.
         body.update(reasoning={"effort": "low"}, max_tokens=300 + m.OPENROUTER_REASONING_HEADROOM)
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=120)) as client:
+        async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(30, read=120)) as client:
             for attempt in range(3):
                 try:
                     response = await client.post(f"{base_url}/chat/completions", headers={"Authorization": f"Bearer {key}"}, json=body)

@@ -53,7 +53,7 @@ async def turbo_request(method: str, path: str, retries: int = 2, **kwargs: Any)
     started = time.perf_counter()
     status_code = 503
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=90)) as client:
+        async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(30, read=90)) as client:
             response = await m.send_with_retry(client, method, f"{m.TURBO_BASE_URL}{path}", retries=retries, headers=headers, **kwargs)
             status_code = response.status_code
     except httpx.HTTPError as exc:
@@ -107,7 +107,7 @@ def turbo_relative_path(uri: str) -> str:
 
 
 async def download_turbo_file(remote_path: str, target: Path) -> None:
-    async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=None)) as client:
+    async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(30, read=None)) as client:
         async with client.stream("GET", f"{m.TURBO_BASE_URL}/api/v1/download/{remote_path}", headers=m.turbo_headers()) as response:
             if response.status_code >= 400:
                 raise HTTPException(status_code=502, detail="O Turbo não encontrou o artefato")

@@ -42,7 +42,7 @@ async def generate_image(prompt: str, width: int, height: int) -> bytes:
         return await _openrouter_image(key, model, prompt, width, height)
     schnell = model.endswith("flux.1-schnell")
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=120)) as client:
+        async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(30, read=120)) as client:
             response = await m.send_with_retry(
                 client, "POST", f"{m.NVIDIA_GENAI_BASE_URL}/{model}",
                 headers={"Authorization": f"Bearer {key}"},
@@ -71,7 +71,7 @@ def _aspect(width: int, height: int) -> str:
 async def _openrouter_image(key: str, model: str, prompt: str, width: int, height: int) -> bytes:
     body = {"model": model, "prompt": prompt[:8000], "aspect_ratio": _aspect(width, height), "response_format": "b64_json"}
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=180)) as client:
+        async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(30, read=180)) as client:
             response = await m.send_with_retry(client, "POST", f"{m.OPENROUTER_BASE_URL}/images", headers={"Authorization": f"Bearer {key}"}, json=body)
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=503, detail=f"OpenRouter indisponível: {exc}") from exc
@@ -97,7 +97,7 @@ async def generate_video(prompt: str, seconds: float, aspect: str) -> bytes:
         raise HTTPException(status_code=409, detail=m.ai_source_missing_detail("ai_video"))
     headers = {"Authorization": f"Bearer {key}"}
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=300)) as client:
+        async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(30, read=300)) as client:
             spec: dict[str, Any] = {}
             catalog = await client.get(f"{m.OPENROUTER_BASE_URL}/videos/models")
             if catalog.status_code == 200:
@@ -201,7 +201,7 @@ async def vision_chat(content: list[dict[str, Any]]) -> str:
     if provider == "nvidia":
         body["chat_template_kwargs"] = {"enable_thinking": False}
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=180)) as client:
+        async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(30, read=180)) as client:
             response = await m.send_with_retry(client, "POST", f"{base_url}/chat/completions", headers={"Authorization": f"Bearer {key}"}, json=body)
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=503, detail=f"{label} indisponível para revisão visual.") from exc

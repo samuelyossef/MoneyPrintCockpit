@@ -247,7 +247,7 @@ async def artifact_proxy(job_id: str, artifact_id: str, mode: Literal["stream", 
         headers["Range"] = request.headers["range"]
     # Turbo mounts these as router.get("/stream/...") under the /api/v1 prefix - no /tasks/ segment.
     path = f"/api/v1/{mode}/{artifact['remote_path']}"
-    client = httpx.AsyncClient(timeout=httpx.Timeout(30, read=None))
+    client = httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(30, read=None))
     try:
         response = await client.send(client.build_request("GET", f"{m.TURBO_BASE_URL}{path}", headers=headers), stream=True)
     except httpx.HTTPError as exc:

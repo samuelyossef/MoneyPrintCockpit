@@ -6,6 +6,8 @@
   let stream = null;
   let csrfToken = sessionStorage.getItem("cockpit-csrf") || "";
   let assistantMessages = [];
+  // Every bound chat (side panel, Criar screen) paints the shared history, so they never disagree.
+  const assistantFeeds = new Set();
 
   async function request(path, options = {}) {
     const method = (options.method || "GET").toUpperCase();
@@ -430,8 +432,9 @@
       } else if (window.CK.__refresh && videoBody) window.CK.__refresh();
       renderPendingJobs();
       resumeActiveJob();
+      if (window.CK.__refreshProduction) window.CK.__refreshProduction();
       clearTimeout(syncTimer);
-      if (pending.some(job => job.state === "queued" || job.state === "running") || document.querySelector("#productionsRoot")) {
+      if (pending.some(job => job.state === "queued" || job.state === "running") || document.querySelector("#productionsRoot") || document.querySelector("#criarProduction")) {
         syncTimer = setTimeout(syncVideos, 15000);
       }
     } catch (_) { /* Gateway/Turbo offline: keep last known videos on screen. */ }
@@ -1719,7 +1722,8 @@
     try { mode.value = localStorage.getItem("assistantChatMode") === "auto" ? "auto" : "plan"; } catch {}
     mode.addEventListener("change", () => { try { localStorage.setItem("assistantChatMode", mode.value); } catch {} });
 
-    const render = () => {
+    const paint = () => {
+      if (!feed.isConnected) { assistantFeeds.delete(paint); return; } // a view re-render replaced this chat
       if (!assistantMessages.length) {
         feed.innerHTML = '<div class="assistant-chat-welcome"><div class="assistant-avatar">MP</div><div><strong>Assistente MoneyPrinter</strong><p>Descreva o vídeo: tema, Short ou longo e, se quiser, duração, canal e se as cenas vêm do banco, de imagens de IA ou de vídeos de IA. Sem canal conectado, o vídeo fica na Biblioteca. Também digo o que está configurado e o que falta.</p></div></div>';
       } else {
@@ -1736,6 +1740,8 @@
       }
       feed.scrollTop = feed.scrollHeight;
     };
+    assistantFeeds.add(paint);
+    const render = () => assistantFeeds.forEach(fn => fn());
     const addMessage = (role, content, extra) => {
       const message = { role, content, ...(extra || {}) };
       assistantMessages.push(message);

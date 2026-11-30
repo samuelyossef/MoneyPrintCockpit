@@ -25,8 +25,8 @@
    */
   const VIEWS = {
     overview:  { title: "Início", sub: "Estado do MoneyPrinter em tempo real", render: V.overview },
-    criar:     { title: "Criar", sub: "Escolha um canal e o formato do vídeo", render: F.criar },
-    producoes: { title: "Produções", sub: "Trabalhos, revisões, biblioteca e publicação", render: F.producoes },
+    criar:     { title: "Criar", sub: "Descreva o vídeo. O plano aparece antes de qualquer gasto.", render: F.criar },
+    producoes: { title: "Biblioteca", sub: "Trabalhos, revisões, biblioteca e publicação", render: F.producoes },
     clientes:  { title: "Canais", sub: "Contas, perfis e automação", render: F.canais },
     resultados: { title: "Resultados", sub: "Métricas dos canais e vídeos publicados", render: F.resultados },
     logs:      { title: "Logs e traces", sub: "Fluxo de eventos, erros e latência por requisição", render: V.logs },
@@ -202,6 +202,7 @@
   D.__refresh = refresh; // lets moneyprinter-runtime.js repaint after syncing real video data
   D.__go = go; // lets moneyprinter-runtime.js jump to Visão geral once a video finishes
   D.__refreshTopbar = () => { renderTopbar(); bindTopbar(); }; // topbar-only repaint, keeps form fields intact
+  D.__refreshProduction = () => { const panel = document.getElementById("criarProduction"); if (panel) panel.innerHTML = F.productionPanel(); };
 
   /* ── popovers ───────────────────────────────── */
   function closePops() { document.querySelectorAll(".pop.is-open").forEach(p => p.classList.remove("is-open")); }
@@ -577,6 +578,7 @@
   /* ── comportamentos por view ────────────────── */
   function afterRender() {
     const body = document.getElementById("viewBody");
+    if (body.querySelector("#criarChatRoot")) window.MoneyPrinterRuntime.bindAssistantChat(body, "criarChat");
     const createRoot = body.querySelector("#createRoot");
     if (createRoot) {
       const channel = createRoot.querySelector("#createChannel"), format = createRoot.querySelector("#createFormat"), next = createRoot.querySelector("#createContinue"), note = createRoot.querySelector("#createProfileNote");
@@ -824,15 +826,19 @@
   /* ── boot ───────────────────────────────────── */
   (async () => {
     let startupError = null;
+    // The shell needs no data: paint it now instead of leaving the window blank while /status checks Turbo.
+    renderSidebar(); renderTopbar(); bindTopbar();
     try {
       await window.MoneyPrinterRuntime.establishRuntime();
-      D.__status = await window.MoneyPrinterRuntime.request("/status");
     } catch (error) {
       startupError = error;
       console.error("Falha ao iniciar o Cockpit local", error);
     }
-    renderSidebar(); renderTopbar(); bindTopbar(); renderView();
+    renderSidebar(); renderView();
     if (startupError) showToast(startupError.message || "Não foi possível iniciar o Cockpit local.");
+    window.MoneyPrinterRuntime.request("/status").then(status => {
+      D.__status = status; D.__refreshTopbar(); D.__refreshProduction();
+    }).catch(error => console.error("Falha ao ler o estado do Cockpit", error));
     fetch("/api/version", { credentials: "same-origin" }).then(async response => {
       if (!response.ok) return;
       D.__appVersion = (await response.json()).version;

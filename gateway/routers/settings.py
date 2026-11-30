@@ -107,7 +107,7 @@ async def test_nvidia_model(input: m.NvidiaModelTest) -> dict[str, Any]:
     try:
         # Probe ceiling matches NVIDIA_PROBE_TIMEOUT_SECONDS; keep httpx under that so
         # wait_for and the client don't race with mismatched limits.
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=m.NVIDIA_PROBE_TIMEOUT_SECONDS)) as client:
+        async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(30, read=m.NVIDIA_PROBE_TIMEOUT_SECONDS)) as client:
             response = await asyncio.wait_for(
                 client.post(f"{m.NVIDIA_BASE_URL}/chat/completions", headers={"Authorization": f"Bearer {key}"}, json=probe_body),
                 timeout=m.NVIDIA_PROBE_TIMEOUT_SECONDS,
@@ -133,7 +133,7 @@ async def validate_provider_key(input: m.ProviderValidation) -> dict[str, Any]:
     accepted without verification rather than guessing at one and risking a false
     rejection of a good key (or false acceptance of a bad one)."""
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(10)) as client:
+        async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(10)) as client:
             if input.provider == "moonshot":
                 region = await m.detect_moonshot_region(client, input.api_key)
                 detail = None if region else "Chave rejeitada pelo Moonshot/Kimi (testei as plataformas China e Global)."
@@ -211,7 +211,7 @@ async def update_providers(input: m.ProviderCredentials) -> dict[str, Any]:
     )
     if input.moonshot_api_key:
         text = m._toml_set(text, "moonshot_api_key", f'"{m._toml_escape(input.moonshot_api_key)}"')
-        async with httpx.AsyncClient(timeout=httpx.Timeout(10)) as client:
+        async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(10)) as client:
             region = await m.detect_moonshot_region(client, input.moonshot_api_key)
         # Blank base_url makes Turbo default to the China endpoint; a Global-platform
         # key only works if we point it at api.moonshot.ai explicitly. When detection is

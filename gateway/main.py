@@ -46,6 +46,9 @@ except OSError:
 DATABASE = DATA_DIR / "cockpit.sqlite3"
 TURBO_BASE_URL = os.getenv("TURBO_BASE_URL", "http://127.0.0.1:8080").rstrip("/")
 KEY_FILE = os.getenv("MPT_API_KEY_FILE", "")
+# httpx reloads the certifi bundle for every new client (2-10 s on Windows, blocking the event
+# loop and stalling every request); every client reuses this one context instead.
+SSL_CONTEXT = httpx.create_ssl_context()
 # Without login, rejecting other Host/Origin names is what stops DNS-rebinding pages
 # from reading the CSRF token through the loopback port.
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"} | {
