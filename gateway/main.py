@@ -19,6 +19,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, AsyncIterator, Literal
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -45,6 +46,11 @@ except OSError:
 DATABASE = DATA_DIR / "cockpit.sqlite3"
 TURBO_BASE_URL = os.getenv("TURBO_BASE_URL", "http://127.0.0.1:8080").rstrip("/")
 KEY_FILE = os.getenv("MPT_API_KEY_FILE", "")
+# Without login, rejecting other Host/Origin names is what stops DNS-rebinding pages
+# from reading the CSRF token through the loopback port.
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"} | {
+    host.strip().lower() for host in os.getenv("COCKPIT_ALLOWED_HOSTS", "").split(",") if host.strip()
+}
 SHORT_STALE_MINUTES = int(os.getenv("SHORT_STALE_MINUTES", "45"))
 LONG_STALE_MINUTES = int(os.getenv("LONG_STALE_MINUTES", "180"))
 QUEUE_STALE_MINUTES = int(os.getenv("QUEUE_STALE_MINUTES", "360"))
@@ -430,6 +436,14 @@ class OperatorInput(BaseModel):
     publish_timezone: str = "America/Sao_Paulo"
 
 
+def is_local_host(netloc: str) -> bool:
+    try:
+        hostname = urlsplit(f"//{netloc}").hostname
+    except ValueError:
+        return False
+    return bool(hostname) and hostname.lower() in LOCAL_HOSTS
+
+
 @app.middleware("http")
 async def no_cache_for_static_app(request: Request, call_next):
     """Without this, Chrome heuristically caches the HTML document itself (no Cache-Control
@@ -443,8 +457,13 @@ async def no_cache_for_static_app(request: Request, call_next):
     started = time.perf_counter()
     try:
         path = request.url.path
+        if not is_local_host(request.headers.get("host", "")):
+            return JSONResponse({"detail": "Host não permitido."}, status_code=403)
         protected = path.startswith("/api/") or path == "/docs" or path == "/openapi.json"
         if protected and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            origin = request.headers.get("origin")
+            if origin is not None and not is_local_host(urlsplit(origin).netloc):
+                return JSONResponse({"detail": "Origem não permitida."}, status_code=403)
             supplied = request.headers.get("X-CSRF-Token", "")
             if not supplied or not secrets.compare_digest(supplied, csrf_token()):
                 return JSONResponse({"detail": "Token CSRF inválido."}, status_code=403)

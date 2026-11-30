@@ -4,6 +4,8 @@ Mudanças relevantes do MoneyPrinter Cockpit são registradas aqui por versão. 
 
 ## [Unreleased]
 
+- Segurança: o gateway recusa `Host` e, nas escritas, `Origin` que não sejam `localhost`, `127.0.0.1` ou `::1`, o que bloqueia DNS rebinding. Outros nomes podem ser liberados em `COCKPIT_ALLOWED_HOSTS`. A regra veio do `origin/master`.
+
 - Visual no estilo da Apple:
   - **Base:** fonte do sistema, um só azul de destaque (#0066CC; #4DA3FF no tema escuro) e paleta de cinzas nova nos dois temas.
   - **Barra lateral:** itens com ícones azuis e o item ativo preenchido de azul. Configurações e Sistema (logs) vêm da barra do topo para a lateral; "Produções" passa a se chamar "Biblioteca". Recolher a lateral agora é animado.

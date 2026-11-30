@@ -91,6 +91,8 @@ PostgreSQL e Temporal só escutam em `127.0.0.1`. As senhas do PostgreSQL e do a
 
 O Cockpit não possui autenticação de usuário. Não há login, cadastro, cookie de sessão ou credencial de administrador. A API e a interface são publicadas exclusivamente em `127.0.0.1:3000`.
 
+O gateway também recusa requisições cujo `Host` (e, nas escritas, `Origin`) não seja `localhost`, `127.0.0.1` ou `::1`. Isso bloqueia ataques de DNS rebinding, em que uma página externa tenta ler o token CSRF pela porta local. Para acessar por outro nome, liste-o em `COCKPIT_ALLOWED_HOSTS`, separado por vírgulas.
+
 Na inicialização, o frontend obtém em `GET /api/runtime/bootstrap` um token CSRF interno, persistido em `runtime/secrets/csrf_token`. O navegador precisa enviá-lo no header `X-CSRF-Token` em operações `POST`, `PUT`, `PATCH` e `DELETE`. Essa verificação continua impedindo que outro site use o navegador local para alterar ou publicar conteúdo por meio do Cockpit.
 
 A autorização externa de YouTube e TikTok continua separada: o operador ainda precisa autorizar cada conta de canal no serviço correspondente.

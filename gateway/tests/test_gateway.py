@@ -43,7 +43,7 @@ class GatewayContractTests(unittest.TestCase):
 
         async def request_version():
             transport = httpx.ASGITransport(app=self.main.app)
-            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
                 return await client.get("/api/version")
 
         response = asyncio.run(request_version())
@@ -55,7 +55,7 @@ class GatewayContractTests(unittest.TestCase):
 
         async def fetch(paths):
             transport = httpx.ASGITransport(app=self.main.app)
-            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
                 return {path: (await client.get(path)).status_code for path in paths}
 
         status = asyncio.run(fetch([
@@ -205,12 +205,31 @@ class GatewayContractTests(unittest.TestCase):
         self.assertNotIn("unknown", payload)
         self.assertTrue(warnings)
 
+    def test_rejects_dns_rebinding_hosts_and_foreign_origins(self):
+        import httpx
+
+        def call(method, path, base_url="http://localhost:3000", headers=None):
+            async def run():
+                transport = httpx.ASGITransport(app=self.main.app)
+                async with httpx.AsyncClient(transport=transport, base_url=base_url) as client:
+                    return await client.request(method, path, headers=headers or {})
+            return asyncio.run(run())
+
+        self.assertEqual(call("GET", "/api/runtime/bootstrap", base_url="http://attacker.example:3000").status_code, 403)
+        for base in ("http://127.0.0.1:3000", "http://[::1]:3000", "http://localhost"):
+            self.assertEqual(call("GET", "/api/runtime/bootstrap", base_url=base).status_code, 200, base)
+        token = call("GET", "/api/runtime/bootstrap").json()["csrf_token"]
+        foreign = call("POST", "/api/notifications/read-all", headers={"X-CSRF-Token": token, "Origin": "http://attacker.example"})
+        self.assertEqual(foreign.status_code, 403)
+        local = call("POST", "/api/notifications/read-all", headers={"X-CSRF-Token": token, "Origin": "http://localhost:3000"})
+        self.assertNotEqual(local.status_code, 403)
+
     def test_local_runtime_opens_without_user_login_and_keeps_csrf(self):
         import httpx
 
         async def scenario():
             transport = httpx.ASGITransport(app=self.main.app)
-            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
                 bootstrap = await client.get("/api/runtime/bootstrap")
                 projects = await client.get("/api/projects")
                 legacy_login = await client.get("/Login.html")
