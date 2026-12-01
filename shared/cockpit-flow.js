@@ -11,8 +11,12 @@ window.CockpitFlow = (function () {
   function criar(scope) {
     return `<div class="criar-shell grid-2-1" style="margin-bottom:0">
       ${V.assistantChat()}
-      <aside class="card criar-inspector" style="margin:0">
-        <div class="card-hd"><span class="card-title">Em produção</span></div>
+      <aside class="card criar-inspector" id="criarInspectorPanel" data-panel-collapsible style="margin:0">
+        <div class="card-hd"><span class="card-title">Em produção</span><span class="spacer"></span>
+          <button class="icon-btn" type="button" data-panel-toggle="criarInspectorPanel" aria-label="Recolher painel" title="Recolher painel">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m15 6-6 6 6 6"/></svg>
+          </button>
+        </div>
         <div class="card-bd" id="criarInspectorBody"><div class="card-note">Nada em andamento agora.</div></div>
       </aside>
     </div>`;
@@ -39,23 +43,22 @@ window.CockpitFlow = (function () {
     }));
     return pending.concat(fromVideos("vert", D.VIDEOS.vert), fromVideos("horiz", D.VIDEOS.horiz));
   }
-  function bibliotecaCard(item, index) {
+  function bibliotecaCard(item, index, selected) {
+    const chip = `<span class="bib-status-chip" style="${STATUS_STYLE[item.status] || ""}">${esc(item.status)}</span>`;
     // Vídeos prontos reusam a mesma miniatura/vídeo inline da Visão geral; jobs em produção mostram um tile de status.
     const body = item.kind === "video"
-      ? `<div class="vid-thumb" style="position:relative;aspect-ratio:${item.raw[0] === "9:16" ? "9/16" : "16/9"}">${
+      ? `<div class="vid-thumb" style="position:relative;aspect-ratio:${item.raw[0] === "9:16" ? "9/13" : "16/9"}">${
           item.raw[4] && item.raw[5]
             ? `<video src="/api/jobs/${encodeURIComponent(item.raw[4])}/artifacts/${encodeURIComponent(item.raw[5])}/stream#t=0.5" preload="metadata" muted playsinline style="width:100%;height:100%;object-fit:cover;display:block;background:#000"></video>`
             : `<image-slot shape="rect" placeholder="" style="width:100%;height:100%;display:block"></image-slot>`
-        }</div>`
-      : `<div class="vid-thumb bib-job-thumb" style="position:relative;aspect-ratio:${item.format === "long" ? "16/9" : "9/16"};display:flex;align-items:center;justify-content:center">
+        }${chip}</div>`
+      : `<div class="vid-thumb bib-job-thumb" style="position:relative;aspect-ratio:${item.format === "long" ? "16/9" : "9/13"};display:flex;align-items:center;justify-content:center">
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" style="color:var(--muted-2)"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg>
+          ${chip}
         </div>`;
-    return `<button type="button" class="vid-card bib-card ${item.raw && item.raw[0] === "9:16" || item.format === "short" ? "is-vert" : "is-horiz"}" data-bib-item="${index}" data-bib-kind="${item.kind}">
+    return `<button type="button" class="vid-card bib-card ${item.raw && item.raw[0] === "9:16" || item.format === "short" ? "is-vert" : "is-horiz"}${selected ? " is-selected" : ""}" data-bib-item="${index}" data-bib-kind="${item.kind}">
       ${body}
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px">
-        <div style="min-width:0"><div class="vid-cap">${esc(item.title)}</div><div style="font-size:11px;color:var(--muted-2)">${esc(item.meta)}</div></div>
-        <span class="badge" style="flex-shrink:0;${STATUS_STYLE[item.status] || ""}">${esc(item.status)}</span>
-      </div>
+      <div style="min-width:0"><div class="vid-cap">${esc(item.title)}</div><div style="font-size:11px;color:var(--muted-2)">${esc(item.meta)}</div></div>
     </button>`;
   }
   function bibliotecaInspector(item) {
@@ -73,8 +76,18 @@ window.CockpitFlow = (function () {
     }
     const v = item.raw;
     const download = v[4] && v[5] ? `/api/jobs/${encodeURIComponent(v[4])}/artifacts/${encodeURIComponent(v[5])}/download` : "";
-    return `<div style="display:flex;flex-direction:column;gap:12px">
-      <div><strong style="font-size:15px">${esc(item.title)}</strong><div class="card-note" style="margin-top:2px">${esc(item.meta)}</div></div>
+    const stream = v[4] && v[5] ? `/api/jobs/${encodeURIComponent(v[4])}/artifacts/${encodeURIComponent(v[5])}/stream` : "";
+    const preview = `<div class="bib-insp-preview" style="aspect-ratio:${v[0] === "9:16" ? "9/16" : "16/9"}">${
+      stream ? `<video src="${stream}#t=0.5" preload="metadata" controls playsinline></video>` : ""
+    }</div>`;
+    return `<div style="display:flex;flex-direction:column;gap:14px">
+      ${preview}
+      <div><strong style="font-size:15px">${esc(item.title)}</strong></div>
+      <dl class="kv" style="margin:0">
+        <dt>Formato</dt><dd>${esc(v[0] || "")}</dd>
+        <dt>Canal</dt><dd>${esc(v[1] || "")}</dd>
+        ${v[3] ? `<dt>Projeto</dt><dd>${esc(v[3])}</dd>` : ""}
+      </dl>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         ${download ? `<a class="btn sm" href="${download}" download>Baixar MP4</a>` : ""}
         <button class="btn sm primary" type="button" data-open-library="${esc(v[4] || "")}" data-library-kind="${item.videoKind === "horiz" ? "horiz" : "vert"}">Publicar em um canal…</button>
@@ -90,18 +103,33 @@ window.CockpitFlow = (function () {
     items.forEach(item => { counts[item.status] = (counts[item.status] || 0) + 1; });
     const shown = items.map((item, index) => [item, index]).filter(([item]) => filter === "Todos" || item.status === filter);
     const empty = !items.length;
+    const selectedIndex = Number.isInteger(scope.bibSelectedIndex) && shown.some(([, index]) => index === scope.bibSelectedIndex) ? scope.bibSelectedIndex : null;
+    const selectedItem = selectedIndex === null ? null : items[selectedIndex];
     return `<div id="bibliotecaRoot">
-      <div class="sev-tabs" id="bibFilters" style="margin-bottom:16px">
-        ${["Todos", "Pronto", "Em produção", "Pausado", "Publicado"].map(label =>
-          `<button type="button" class="sev-tab ${filter === label ? "is-on" : ""}" data-bib-filter="${esc(label)}">${label}${counts[label] ? ` <span class="n">${counts[label]}</span>` : ""}</button>`).join("")}
+      <div style="display:flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 16px">
+        <div class="bib-filter-tray" id="bibFilters">
+          ${["Todos", "Pronto", "Em produção", "Pausado", "Publicado"].map(label =>
+            `<button type="button" class="bib-filter-chip ${filter === label ? "is-on" : ""}" data-bib-filter="${esc(label)}">${label}${counts[label] ? ` <span class="n">${counts[label]}</span>` : ""}</button>`).join("")}
+        </div>
+        <label class="view-search" style="flex:1 1 200px;max-width:260px">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="bibSearch" type="search" placeholder="Buscar" />
+        </label>
       </div>
       ${empty
         ? `<div class="empty"><div class="empty-t">Nenhum vídeo ainda</div><div class="empty-s">Peça um vídeo em Criar — ele aparece aqui assim que entrar na fila.</div><button class="btn" data-view="criar">Ir para Criar</button></div>`
         : !shown.length
           ? `<div class="empty"><div class="empty-t">Nada com esse status</div><div class="empty-s">Ajuste o filtro para ver outros vídeos.</div></div>`
           : `<div class="grid-2-1" style="align-items:start">
-              <div class="vid-grid" id="bibGrid">${shown.map(([item, index]) => bibliotecaCard(item, index)).join("")}</div>
-              <aside class="card" style="margin:0" id="bibInspectorCard"><div class="card-hd"><span class="card-title">Detalhes</span></div><div class="card-bd" id="bibInspectorBody">${bibliotecaInspector(null)}</div></aside>
+              <div class="vid-grid" id="bibGrid">${shown.map(([item, index]) => bibliotecaCard(item, index, index === selectedIndex)).join("")}</div>
+              <aside class="card" id="bibInspectorCard" data-panel-collapsible style="margin:0">
+                <div class="card-hd"><span class="card-title">Detalhes</span><span class="spacer"></span>
+                  <button class="icon-btn" type="button" data-panel-toggle="bibInspectorCard" aria-label="Recolher painel" title="Recolher painel">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m15 6-6 6 6 6"/></svg>
+                  </button>
+                </div>
+                <div class="card-bd" id="bibInspectorBody">${bibliotecaInspector(selectedItem)}</div>
+              </aside>
             </div>`}
       <div id="bibPublishSlot" hidden style="margin-top:20px"></div>
     </div>`;
@@ -109,6 +137,7 @@ window.CockpitFlow = (function () {
   // The window keeps the full unfiltered item list and selection around for click handling in cockpit-app.js.
   producoes.items = bibliotecaItems;
   producoes.inspector = bibliotecaInspector;
+  producoes.card = bibliotecaCard;
 
   function canais(scope) {
     return `${V.canais(scope)}<div class="dr-sec" style="margin:24px 0 12px">Automação por canal</div>${V.agentes(["agendamento", "operador"])}`;

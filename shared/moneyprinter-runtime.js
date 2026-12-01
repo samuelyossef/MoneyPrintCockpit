@@ -127,6 +127,25 @@
     });
   }
 
+  // Six-step breakdown of the same Turbo checkpoints setPipeline() already buckets into 5,
+  // for the "Em produção" panel on the Criar screen (design: MoneyPrinter Cockpit UI canvas).
+  const CRIAR_STEPS = ["Roteiro", "Revisão do texto", "Termos de busca", "Escolha das cenas", "Narração e montagem", "Revisão final"];
+  const CRIAR_STEP_THRESHOLDS = [5, 10, 20, 40, 50, 100];
+  function criarStageInfo(job) {
+    if (job.state === "completed" || job.state === "approved") return { steps: CRIAR_STEPS.map(() => "done"), label: "Concluído", pct: 100 };
+    const pct = Math.max(0, Math.min(100, job.progress || 0));
+    if (job.state === "failed" || job.state === "interrupted") {
+      const done = CRIAR_STEP_THRESHOLDS.filter(t => pct >= t).length;
+      return { steps: CRIAR_STEPS.map((_, i) => i < done ? "done" : i === done ? "error" : "pending"), label: job.error || "Falhou", pct };
+    }
+    const idx = CRIAR_STEP_THRESHOLDS.findIndex(t => pct < t);
+    const activeIdx = idx === -1 ? CRIAR_STEPS.length - 1 : idx;
+    return {
+      steps: CRIAR_STEPS.map((_, i) => i < activeIdx ? "done" : i === activeIdx ? "active" : "pending"),
+      label: `${CRIAR_STEPS[activeIdx]} · ${Math.round(pct)}%`, pct,
+    };
+  }
+
   function showArtifact(body, job) {
     const artifact = (job.artifacts || []).find(item => item.kind === "video");
     if (!artifact) return;
@@ -1706,6 +1725,37 @@
   }
 
 
+  const PLAN_PREFIX = "Plano do vídeo:";
+  // Parses the backend's plain-text plan message into structured fields for the plan card;
+  // any other shape (a plain reply, a different wording) returns null and falls back to a plain bubble.
+  function parsePlanMessage(content) {
+    if (!content || !content.startsWith(PLAN_PREFIX)) return null;
+    const fields = {}; const tail = []; let inBullets = true;
+    for (const line of content.slice(PLAN_PREFIX.length).split("\n")) {
+      const m = inBullets && /^\s*-\s*([^:]+):\s*(.*)$/.exec(line);
+      if (m) { fields[m[1].trim()] = m[2].trim(); continue; }
+      if (!line.trim() && Object.keys(fields).length) { inBullets = false; continue; }
+      if (!inBullets) tail.push(line);
+    }
+    if (!fields.Destino && !fields.Formato && !fields.Tema) return null;
+    return { fields, tail: tail.join("\n").trim() };
+  }
+  function renderPlanCard(plan, item) {
+    const f = plan.fields;
+    const rows = ["Destino", "Cenas", "Tema"].filter(k => f[k])
+      .map(k => "<div><dt>" + esc(k) + "</dt><dd>" + esc(f[k]) + "</dd></div>").join("");
+    return '<div class="assistant-chat-row is-assistant"><div class="assistant-chat-bubble assistant-plan-bubble">' +
+      (plan.tail ? "<p style=\"margin:0 0 10px\">" + esc(plan.tail.split("\n")[0]) + "</p>" : "") +
+      '<article class="plan-card"><div class="plan-card-hd"><div class="plan-card-cover" aria-hidden="true"></div><div>' +
+      "<strong>" + esc(f.Tema || "Vídeo") + "</strong><p class=\"card-note\">" + esc(f.Formato || "") + "</p></div></div>" +
+      '<dl class="plan-card-dl">' + rows + "</dl>" +
+      '<div class="plan-card-actions"><button class="btn primary" type="button" data-plan-create>Criar vídeo</button>' +
+      '<button class="btn" type="button" data-plan-adjust>Ajustar plano</button></div></article>' +
+      (item.status ? '<div class="card-note" style="margin-top:6px">' + esc(item.status) + "</div>" : "") +
+      (item.notice ? '<div class="card-note" style="margin-top:6px;color:var(--warning-text)">' + esc(item.notice) + "</div>" : "") +
+      "</div></div>";
+  }
+
   function bindAssistantChat(body, prefix) {
     const id = prefix || "assistantChat";
     const root = body.querySelector("#" + id + "Root");
@@ -1724,16 +1774,18 @@
       if (!assistantMessages.length) {
         feed.innerHTML = '<div class="assistant-chat-welcome"><div class="assistant-avatar">MP</div><div><strong>Assistente MoneyPrinter</strong><p>Descreva o vídeo: tema, Short ou longo e, se quiser, duração, canal e se as cenas vêm do banco, de imagens de IA ou de vídeos de IA. Sem canal conectado, o vídeo fica na Biblioteca. Também digo o que está configurado e o que falta.</p></div></div>';
       } else {
-        feed.innerHTML = assistantMessages.map(item =>
-          '<div class="assistant-chat-row ' + (item.role === "user" ? "is-user" : "is-assistant") + '">' +
+        feed.innerHTML = assistantMessages.map(item => {
+          const plan = item.role === "assistant" ? parsePlanMessage(item.content) : null;
+          if (plan) return renderPlanCard(plan, item);
+          return '<div class="assistant-chat-row ' + (item.role === "user" ? "is-user" : "is-assistant") + '">' +
           '<div class="assistant-chat-bubble">' + esc(item.content) +
           (item.status ? '<div class="card-note" style="margin-top:6px">' + esc(item.status) + '</div>' : "") +
-          (item.notice ? '<div class="card-note" style="margin-top:6px;color:var(--warn)">' + esc(item.notice) + '</div>' : "") +
+          (item.notice ? '<div class="card-note" style="margin-top:6px;color:var(--warning-text)">' + esc(item.notice) + '</div>' : "") +
           ((item.actions || []).length ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' + item.actions.map(action => action.href
             ? '<a class="btn sm" href="' + esc(action.href) + '" target="_blank" rel="noopener">' + esc(action.label) + '</a>'
             : '<button class="btn sm" type="button" data-goto="' + esc(action.view) + '">' + esc(action.label) + '</button>').join("") + '</div>' : "") +
-          '</div></div>'
-        ).join("");
+          '</div></div>';
+        }).join("");
       }
       feed.scrollTop = feed.scrollHeight;
     };
@@ -1771,7 +1823,7 @@
       input.value = "";
       input.disabled = true;
       sendButton.disabled = true;
-      sendButton.textContent = "Pensando…";
+      sendButton.classList.add("is-busy");
       try {
         const result = await request("/assistant/chat", {
           method: "POST",
@@ -1788,7 +1840,7 @@
       } finally {
         input.disabled = false;
         sendButton.disabled = false;
-        sendButton.textContent = "Enviar";
+        sendButton.classList.remove("is-busy");
         input.focus();
       }
     };
@@ -1800,7 +1852,9 @@
     root.addEventListener("click", event => {
       const suggestion = event.target.closest("[data-chat-suggestion]");
       if (suggestion) { input.value = suggestion.textContent.trim(); input.focus(); return; }
-      if (event.target.closest("#" + id + "NewChat")) { assistantMessages = []; render(); input.focus(); }
+      if (event.target.closest("#" + id + "NewChat")) { assistantMessages = []; render(); input.focus(); return; }
+      if (event.target.closest("[data-plan-create]")) { input.value = "pode fazer"; send(); return; }
+      if (event.target.closest("[data-plan-adjust]")) { input.value = ""; input.focus(); return; }
     });
     render();
   }
@@ -1885,5 +1939,5 @@
     generator.querySelector("#genBatchResults")?.scrollIntoView({ block: "nearest" });
   }
   window.CK.__openJob = jobId => openJob(jobId).catch(error => { if (lastNotify) lastNotify(error.message); });
-  window.MoneyPrinterRuntime = { request, establishRuntime, syncNotifications, syncVideos, bindGenerator, deleteJob, retryJob, stopJob, bindConfigSettings, bindYoutubeLibraryPublish, connectChannel, channelAction, saveChannel, selectCreateChannel, bindAgents, bindAssistantChat, bindGrowth, bindAnalytics, bindJobsWorkers, bindLogs };
+  window.MoneyPrinterRuntime = { request, establishRuntime, syncNotifications, syncVideos, bindGenerator, deleteJob, retryJob, stopJob, bindConfigSettings, bindYoutubeLibraryPublish, connectChannel, channelAction, saveChannel, selectCreateChannel, bindAgents, bindAssistantChat, bindGrowth, bindAnalytics, bindJobsWorkers, bindLogs, criarStageInfo };
 }());

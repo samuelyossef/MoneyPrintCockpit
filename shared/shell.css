@@ -3,34 +3,41 @@
    ============================================================ */
 :root {
   /* Apple-style system: system font, one blue accent, grouped greys (design: MoneyPrinter Cockpit UI canvas). */
-  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', 'Inter', sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
   --font-mono: 'SF Mono', 'JetBrains Mono', ui-monospace, monospace;
   --font-serif: 'Instrument Serif', Georgia, serif;
 
+  /* Canonical tokens, matching the design canvas's own variable names/values exactly. */
+  --bg:          #F5F5F7;
+  --surface:     #FFFFFF;
+  --text:        #1D1D1F;
+  --text-muted:  #6E6E73;
+  --text-soft:   #424245;
   --accent:      #0066CC;
-  --accent-soft: color-mix(in oklab, #0066CC 12%, transparent);
-  --accent-ink:  #0066CC;
+  --accent-text: #0066CC;
+  --accent-hover:#004F9E;
+  --accent-tint: #F2F7FD;
   --on-accent:   #FFFFFF;
+  --separator:   #E5E5EA;
+  --fill:        #F2F2F7;
+  --fill-2:      #E8E8ED;
+  --border:      #D2D2D7;
+  --hairline:    rgba(0,0,0,.07);
+  --hover:       rgba(0,0,0,.05);
+  --success:     #1A7F37;
+  --warning-text:#A34A00;
+  --sidebar-glass: rgba(232,232,237,.72);
+  --bar-glass:     rgba(255,255,255,.8);
 
-  --bg:        #FFFFFF;
-  --surface:   #FFFFFF;
-  --rail:      #F0F0F3;
-  --rail-2:    #F2F2F7;
-  --border:    #E5E5EA;
-  --border-strong: #D2D2D7;
-  --ink:       #1D1D1F;
-  --ink-2:     #424245;
-  --muted:     #6E6E73;
-  --muted-2:   #86868B;
-  --hover:     rgba(0,0,0,.05);
-  --active:    rgba(0,0,0,.08);
-
-  --ok:   #1A7F37;
-  --ok-soft: color-mix(in oklab, #34C759 16%, transparent);
-  --warn: #A34A00;
-  --warn-soft: color-mix(in oklab, #FF9F0A 16%, transparent);
-  --err:  #D70015;
-  --err-soft: color-mix(in oklab, #FF3B30 14%, transparent);
+  /* Back-compat aliases: every existing selector elsewhere keeps working unchanged. */
+  --ink: var(--text); --ink-2: var(--text-soft);
+  --muted: var(--text-muted); --muted-2: var(--text-muted);
+  --accent-ink: var(--accent-text); --accent-soft: var(--accent-tint);
+  --rail: var(--fill); --rail-2: var(--fill-2);
+  --border-strong: var(--border); --active: rgba(0,0,0,.08);
+  --ok: var(--success); --ok-soft: color-mix(in oklab, var(--success) 16%, transparent);
+  --warn: var(--warning-text); --warn-soft: color-mix(in oklab, #FF9F0A 16%, transparent);
+  --err: #D70015; --err-soft: color-mix(in oklab, #FF3B30 14%, transparent);
 
   --ease: cubic-bezier(.2,.8,.2,1);
   --r-sm: 6px; --r-md: 8px; --r-lg: 12px; --r-xl: 16px;
@@ -62,8 +69,10 @@ a { color: inherit; text-decoration: none; }
 
 /* ─── Sidebar ────────────────────────────────────── */
 .sidebar {
-  background: var(--rail);
-  border-right: 1px solid var(--border);
+  background: var(--sidebar-glass);
+  backdrop-filter: blur(30px) saturate(180%);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  border-right: 1px solid var(--hairline);
   overflow: hidden;
   display: flex; flex-direction: column;
   min-width: 0; min-height: 0;
@@ -77,11 +86,12 @@ a { color: inherit; text-decoration: none; }
 .sb-brand .brand-label { flex: 1; min-width: 0; }
 .sb-collapse { flex: 0 0 auto; }
 .brand-mark {
-  width: 22px; height: 22px; border-radius: 6px;
-  background: var(--ink); color: var(--bg);
+  width: 28px; height: 28px; border-radius: 7px;
+  background: linear-gradient(180deg, #2E8BFF, var(--accent-text));
+  color: var(--on-accent);
   display: grid; place-items: center;
-  font-family: var(--font-serif); font-style: italic;
-  font-size: 16px; line-height: 1; padding-top: 1px;
+  font-family: var(--font-sans); font-weight: 700;
+  font-size: 12px; line-height: 1;
 }
 .sb-ws {
   margin: 8px 10px 4px;
@@ -98,15 +108,16 @@ a { color: inherit; text-decoration: none; }
 
 .sb-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .sb-section {
-  padding: 16px 18px 6px;
+  padding: 18px 12px 6px;
   font-size: 11px; font-weight: 600; letter-spacing: .02em;
   color: var(--muted);
 }
+.sb-section:first-of-type { padding-top: 0; }
 .sb-nav { padding: 0 10px; display: flex; flex-direction: column; gap: 2px; }
 .sb-item {
   appearance: none; border: 0; background: transparent;
   display: flex; align-items: center; gap: 10px;
-  min-height: 34px; padding: 0 10px; border-radius: 8px;
+  min-height: 44px; padding: 0 10px; border-radius: 8px;
   color: var(--ink); cursor: default; width: 100%;
   text-align: left; font-size: 14px; font-weight: 500;
   position: relative; transition: background .15s;
@@ -123,8 +134,8 @@ a { color: inherit; text-decoration: none; }
 }
 
 .sb-foot {
-  border-top: 1px solid var(--border);
-  padding: 9px 10px;
+  border-top: 1px solid var(--hairline);
+  padding: 9px 12px;
   display: flex; align-items: center; gap: 9px;
 }
 .sb-foot > .sb-label { min-width: 0; flex: 1; }
@@ -141,7 +152,10 @@ a { color: inherit; text-decoration: none; }
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .topbar {
   height: var(--topbar-h);
-  border-bottom: 1px solid var(--border);
+  background: var(--bar-glass);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border-bottom: 1px solid var(--hairline);
   display: flex; align-items: center;
   padding: 0 20px;
   gap: 8px;
