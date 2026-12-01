@@ -414,7 +414,7 @@ window.CKV = (function () {
     const ytIcon = `<svg viewBox="0 0 24 24" width="18" height="18" fill="#fff"><path d="M9 7.5v9l8-4.5-8-4.5Z"/></svg>`;
     const tkIcon = `<svg viewBox="0 0 24 24" width="17" height="17" fill="#fff"><path d="M16.6 5.8c-.7-.7-1.1-1.7-1.1-2.7h-2.9v12.6c0 1.3-1.1 2.4-2.4 2.4a2.4 2.4 0 1 1 0-4.8c.2 0 .5 0 .7.1V10.3a5.3 5.3 0 0 0-.7 0 5.3 5.3 0 1 0 5.3 5.3V9.1a7 7 0 0 0 4.1 1.3V7.5c-1.1 0-2.1-.4-3-1.1a4.8 4.8 0 0 1 0-.6Z"/></svg>`;
     return `<div class="channel-head" style="display:flex;align-items:center;gap:14px;width:100%">
-      <div style="flex:1"><div class="view-hd-title">Canais</div><div class="view-hd-sub">Contas conectadas, plataformas e métricas de publicação</div></div>
+      <div style="flex:1;font-size:13px;color:var(--text-muted)">Contas conectadas, plataformas e métricas de publicação</div>
       <div class="channel-head-stats" style="display:flex;gap:12px">${stat("#dc2626", "Canais YouTube", yt, ytIcon)}${stat("#000000", "Canais TikTok", tk, tkIcon)}</div>
     </div>`;
   }
@@ -1150,101 +1150,76 @@ window.CKV = (function () {
     return [`${(catalog.models || []).length} modelos disponíveis agora.`, chosen && chosen.description].filter(Boolean).join(" ");
   }
 
-  /* ── Configurações ──────────────────────────── */
-  function configuracoes(scope) {
-    const tabs = [["ia", "Modelos e IA"], ["video", "Vídeo e Stock"], ["sistema", "Navegador e Sistema"]];
-    const tag = (ok, label) => ok
-      ? `<span class="status-pill" style="color:var(--ok)"><span class="status-dot active"></span>${label}</span>`
-      : `<span class="status-pill" style="color:var(--warn)"><span class="status-dot pending"></span>${label}</span>`;
-    const field = (label, val, opts) => `<div><label class="dr-sec" style="margin:0 0 7px">${label}</label>${opts && opts.select
-      ? `<select class="set-select" id="${opts.id}" style="width:100%">${opts.opts.map(([v, t]) => `<option value="${v}" ${v === val ? "selected" : ""}>${t}</option>`).join("")}</select>`
-      : `<input class="np-input" id="${opts && opts.id || ""}" style="width:100%" type="${opts && opts.type || "text"}" value="${esc(val)}" /></div>`}</div>`;
+  /* ── Configurações (design: Configuracoes.dc.html — lista agrupada, uma página só) ── */
+  // bindConfigSettings (moneyprinter-runtime.js) finds every field by id, so ids here must not change.
+  function configuracoes() {
     const prov = D.__providers;
-    const keyField = (id, label, configured, placeholder, href, linkText) => `
-          <div><label class="dr-sec" style="margin:0 0 7px" for="${id}">${label} ${prov ? tag(!!configured, configured ? "Configurada" : "Não configurada") : ""}</label>
-            <input class="np-input" id="${id}" style="width:100%" type="password" placeholder="${configured ? "•••••••• (deixe em branco para manter)" : placeholder}" autocomplete="off" />
-            <div class="card-note" style="margin-top:6px"><a href="${href}" target="_blank" rel="noopener noreferrer">${linkText} ↗</a></div>
-            <div class="card-note" id="${id}Status" style="margin-top:5px;min-height:14px"></div></div>`;
+    const ok = (configured, yes) => prov && configured
+      ? `<span class="glist-ok"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#34C759"/><path d="M7.5 12.5l3 3 6-7" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>${yes}</span>` : "";
+    const keyRow = (id, label, configured, placeholder, href, extra) => `
+      <div class="glist-row">
+        <label for="${id}" class="glist-label">${extra || ""}${label}</label>
+        <input class="glist-input" id="${id}" type="password" placeholder="${configured ? "Salva — deixe vazio para manter" : placeholder}" autocomplete="off" />
+        ${configured ? ok(true, "Validada") : prov ? `<a class="glist-link" href="${href}" target="_blank" rel="noopener noreferrer">Obter chave ↗</a>` : ""}
+        <div class="glist-status" id="${id}Status"></div>
+      </div>`;
     const fnRow = ([fn, label, purpose, providers]) => {
       const { provider, model } = functionChoice(prov, fn);
       const catalog = (D.__fnModels || {})[fn];
       const modelField = fn === "text" && provider === "moonshot"
-        ? `<input class="np-input" id="cfgMoonshotModel" style="width:100%" value="${esc(prov && prov.moonshot_model || "")}" placeholder="kimi-k3 (padrão)" autocomplete="off" aria-label="Modelo Moonshot/Kimi" />`
-        : `<select class="set-select" id="cfgFn_${fn}_model" style="width:100%" aria-label="Modelo de ${label}" ${provider ? "" : "disabled"}>${functionModelOptions(provider ? catalog : null, model)}</select>`;
+        ? `<input class="glist-select" id="cfgMoonshotModel" value="${esc(prov && prov.moonshot_model || "")}" placeholder="kimi-k3 (padrão)" autocomplete="off" aria-label="Modelo Moonshot/Kimi" />`
+        : `<select class="glist-select" id="cfgFn_${fn}_model" aria-label="Modelo de ${label}" ${provider ? "" : "disabled"}>${functionModelOptions(provider ? catalog : null, model)}</select>`;
       return `
-        <div class="dr-sec" style="margin-top:18px">${label}</div>
-        <div class="card-note" style="margin:4px 0 8px;font-family:inherit">${purpose}</div>
-        <div class="grid2">
-          <div><select class="set-select" id="cfgFn_${fn}_provider" style="width:100%" aria-label="Provedor de ${label}">${providers.map(([value, text]) => `<option value="${value}" ${value === provider ? "selected" : ""}>${text}</option>`).join("")}</select></div>
-          <div>${modelField}
-            <div class="card-note" id="cfgFn_${fn}_note" style="margin-top:6px;font-family:inherit">${esc(functionNote(fn, provider, catalog, model))}</div>
-            ${fn === "text" ? `<button class="btn sm" id="cfgNvidiaTestBtn" type="button" style="margin-top:9px;${provider === "nvidia" ? "" : "display:none"}">Testar modelo</button>
-            <div class="card-note" id="cfgNvidiaTestStatus" style="margin-top:6px;min-height:16px"></div>` : ""}</div>
-        </div>`;
-    };
-    const panes = {
-      ia: `
-        <div class="dr-sec" style="margin-top:0">Chaves de acesso</div>
-        <div class="card-note" style="margin:6px 0 12px;font-family:inherit">Uma chave por provedor. A mesma chave serve a todas as funções em que você escolher aquele provedor.</div>
-        <div class="grid2">
-          ${keyField("cfgMoonshotKey", "Chave Moonshot/Kimi", prov && prov.moonshot, "sk-...", "https://platform.kimi.ai/", "Obter chave da API Kimi (Moonshot)")}
-          ${keyField("cfgNvidiaKey", "Chave NVIDIA", prov && prov.nvidia, "nvapi-...", "https://build.nvidia.com/explore", "Obter chave da API NVIDIA")}
-          ${keyField("cfgOpenrouterKey", "Chave OpenRouter", prov && prov.openrouter, "sk-or-...", "https://openrouter.ai/settings/keys", "Obter chave do OpenRouter")}
-        </div>
-        <div class="dr-sec" style="margin-top:22px">Modelo de cada função</div>
-        <div class="card-note" style="margin:6px 0 0;font-family:inherit">Cada função tem seu provedor e seu modelo. As listas vêm do provedor toda vez que esta tela abre e mostram só os modelos que servem para aquela função.</div>
-        ${MODEL_FUNCTIONS.map(fnRow).join("")}
-        <div class="card-note" style="margin-top:14px;font-family:inherit">Salvar aplica os modelos imediatamente ao Gateway. O roteiro do Short no Turbo usa o modelo de Texto e exige reiniciar o Turbo depois de salvar.</div>`,
-      video: `
-        <div class="dr-sec" style="margin-top:0">Filmagens e stock</div>
-        <div class="card-note" style="margin:6px 0 14px;font-family:inherit">Fonte padrão usada para buscar as filmagens. Configure a chave de quem for usar antes de selecionar.</div>
-        <div class="grid2" style="margin-top:10px">
-          ${field("Fonte de vídeo padrão", "pexels", { select: true, id: "cfgVideoSource", opts: [["pexels", "Pexels"], ["pixabay", "Pixabay"], ["coverr", "Coverr"], ["ai_images", "Imagens geradas por IA (modelo da função Imagem)"], ["ai_video", "Vídeos gerados por IA (modelo da função Vídeo)"]] })}
-          ${field("Duração padrão do clipe (s)", "5", { id: "cfgDuration", type: "number" })}
-          ${field("Cenas por vídeo (padrão)", "5", { id: "cfgParagraphs", type: "number" })}
-        </div>
-        <div class="grid2" style="margin-top:14px">
-          <div><label class="dr-sec" style="margin:0 0 7px">Chave Pexels ${prov ? tag(!!prov.pexels, prov.pexels ? "Configurada" : "Não configurada") : ""}</label>
-            <input class="np-input" id="cfgPexelsKey" style="width:100%" type="password" placeholder="${prov && prov.pexels ? "•••••••• (deixe em branco para manter)" : "cole a chave aqui"}" autocomplete="off" />
-            <div class="card-note" style="margin-top:6px"><a href="https://www.pexels.com/api/" target="_blank" rel="noopener noreferrer">Obter chave da API Pexels ↗</a></div>
-            <div class="card-note" id="cfgPexelsKeyStatus" style="margin-top:5px;min-height:14px"></div></div>
-          <div><label class="dr-sec" style="margin:0 0 7px">Chave Pixabay ${prov ? tag(!!prov.pixabay, prov.pixabay ? "Configurada" : "Não configurada") : ""}</label>
-            <input class="np-input" id="cfgPixabayKey" style="width:100%" type="password" placeholder="${prov && prov.pixabay ? "•••••••• (deixe em branco para manter)" : "cole a chave aqui"}" autocomplete="off" />
-            <div class="card-note" style="margin-top:6px"><a href="https://pixabay.com/service/about/api/" target="_blank" rel="noopener noreferrer">Obter chave da API Pixabay ↗</a></div>
-            <div class="card-note" id="cfgPixabayKeyStatus" style="margin-top:5px;min-height:14px"></div></div>
-          <div><label class="dr-sec" style="margin:0 0 7px">Chave Coverr ${prov ? tag(!!prov.coverr, prov.coverr ? "Configurada" : "Não configurada") : ""}</label>
-            <input class="np-input" id="cfgCoverrKey" style="width:100%" type="password" placeholder="${prov && prov.coverr ? "•••••••• (deixe em branco para manter)" : "cole a chave aqui"}" autocomplete="off" />
-            <div class="card-note" style="margin-top:6px"><a href="https://api.coverr.co/docs/start/" target="_blank" rel="noopener noreferrer">Obter chave da API Coverr ↗</a></div>
-            <div class="card-note" id="cfgCoverrKeyStatus" style="margin-top:5px;min-height:14px"></div></div>
-        </div>
-        <div class="dr-sec" style="margin-top:20px">Publicação (Upload-Post)</div>
-        <div class="grid2" style="margin-top:10px">
-          <div><label class="dr-sec" style="margin:0 0 7px">Chave Upload-Post ${prov ? tag(!!prov.upload_post, prov.upload_post ? "Configurada" : "Não configurada") : ""}</label>
-            <input class="np-input" id="cfgUploadPostKey" style="width:100%" type="password" placeholder="${prov && prov.upload_post ? "•••••••• (deixe em branco para manter)" : "cole a chave aqui"}" autocomplete="off" />
-            <div class="card-note" id="cfgUploadPostKeyStatus" style="margin-top:5px;min-height:14px"></div></div>
-          <div><label class="dr-sec" style="margin:0 0 7px">Usuário Upload-Post</label>
-            <input class="np-input" id="cfgUploadPostUser" style="width:100%" value="${esc(prov && prov.upload_post_username || "")}" placeholder="nome de usuário" autocomplete="off" /></div>
-        </div>
-        <div class="card-note" style="margin-top:10px;font-family:inherit">A chave Upload-Post é usada para conectar canais TikTok em <a href="#" data-view="clientes" style="color:var(--accent)">Canais</a>.</div>
-        <div class="card-note" style="margin-top:10px;font-family:inherit">Salvar grava direto em <code>runtime/moneyprinter/config.toml</code>. É preciso reiniciar o container para aplicar: <code>docker compose restart moneyprinterturbo</code>.</div>`,
-      sistema: `
-        <div class="dr-sec" style="margin-top:0">Navegador e sistema</div>
-        <div class="grid2" style="margin-top:10px">
-          ${field("Idioma da interface", "Português (Brasil)", { select: true, opts: [["pt-BR", "Português (Brasil)"], ["en-US", "English (US)"], ["es-ES", "Español"], ["de-DE", "Deutsch"]] })}
-          ${field("Fuso horário", "América/São Paulo (GMT-3)", { select: true, opts: [["america_sp", "América/São Paulo (GMT-3)"], ["utc", "UTC"]] })}
-          <div><label class="dr-sec" style="margin:0 0 7px">Tema</label><label style="display:flex;align-items:center;gap:7px;height:34px"><input type="checkbox" class="cbx" /> Modo escuro</label></div>
-          ${field("Perfil do navegador (automação)", "Padrão do sistema")}
-        </div>`,
-    };
-    const cur = scope.cfgTab && panes[scope.cfgTab] ? scope.cfgTab : "ia";
-    return `
-      <div class="card" style="margin-bottom:0">
-        <div class="card-hd"><span class="card-title">Configurações gerais</span><span class="spacer"></span>
-          <button class="btn primary sm" id="cfgSaveBtn" type="button">Salvar alterações</button></div>
-        <div class="view-tabs" id="cfgTabs" style="padding:0 18px;flex-wrap:wrap">${tabs.map(t =>
-          `<button class="view-tab ${t[0] === cur ? "is-active" : ""}" data-cfgtab="${t[0]}">${t[1]}</button>`).join("")}</div>
-        <div class="card-bd" id="cfgBody">${panes[cur]}</div>
+      <div class="glist-row glist-fn">
+        <div class="glist-fn-name"><div>${label}</div><div class="glist-sub">${purpose}</div></div>
+        <select class="glist-select glist-provider" id="cfgFn_${fn}_provider" aria-label="Provedor de ${label}">${providers.map(([value, text]) => `<option value="${value}" ${value === provider ? "selected" : ""}>${text}</option>`).join("")}</select>
+        ${modelField}
+        <div class="glist-status" id="cfgFn_${fn}_note">${esc(functionNote(fn, provider, catalog, model))}</div>
+        ${fn === "text" ? `<div class="glist-status glist-test"><button class="btn sm" id="cfgNvidiaTestBtn" type="button" style="${provider === "nvidia" ? "" : "display:none"}">Testar modelo</button><span id="cfgNvidiaTestStatus"></span></div>` : ""}
       </div>`;
+    };
+    const bank = (n, id, label, key, href) => keyRow(id, label, prov && prov[key], "Cole a chave", href, `<span class="glist-num">${n}</span>`);
+    const numRow = (id, label, value, min, max) => `
+      <div class="glist-row"><label for="${id}" class="glist-label">${label}</label>
+        <input class="glist-input" id="${id}" type="number" min="${min}" max="${max}" value="${value}" /></div>`;
+    return `<div id="cfgBody" class="glist-page">
+      <h2 class="glist-cap" id="sec-keys">Chaves de acesso</h2>
+      <div class="glist" role="group" aria-labelledby="sec-keys">
+        ${keyRow("cfgOpenrouterKey", "OpenRouter", prov && prov.openrouter, "Opcional", "https://openrouter.ai/settings/keys")}
+        ${keyRow("cfgNvidiaKey", "NVIDIA", prov && prov.nvidia, "Opcional", "https://build.nvidia.com/explore")}
+        ${keyRow("cfgMoonshotKey", "Moonshot (Kimi)", prov && prov.moonshot, "Opcional", "https://platform.kimi.ai/")}
+      </div>
+      <p class="glist-note">As chaves ficam só neste computador, e você paga direto a cada provedor. Uma chave OpenRouter serve a Texto, Visão, Imagem e Vídeo.</p>
+
+      <h2 class="glist-cap" id="sec-models">Modelo de cada função</h2>
+      <div class="glist" role="group" aria-labelledby="sec-models">${MODEL_FUNCTIONS.map(fnRow).join("")}</div>
+      <p class="glist-note">A lista vem do provedor quando esta tela abre. O roteiro do Short no Turbo usa o modelo de Texto e só muda depois de reiniciar o Turbo.</p>
+
+      <h2 class="glist-cap" id="sec-stock">Bancos de cenas, na ordem de consulta</h2>
+      <ol class="glist" aria-labelledby="sec-stock">
+        ${bank(1, "cfgPexelsKey", "Pexels", "pexels", "https://www.pexels.com/api/")}
+        ${bank(2, "cfgPixabayKey", "Pixabay", "pixabay", "https://pixabay.com/service/about/api/")}
+        ${bank(3, "cfgCoverrKey", "Coverr", "coverr", "https://api.coverr.co/docs/start/")}
+      </ol>
+      <p class="glist-note">O banco escolhido no vídeo vem primeiro. Os outros só são consultados quando ele não traz cena que sirva. Sem chave, o banco é pulado.</p>
+
+      <h2 class="glist-cap" id="sec-video">Vídeo e publicação</h2>
+      <div class="glist" role="group" aria-labelledby="sec-video">
+        <div class="glist-row"><label for="cfgVideoSource" class="glist-label">Origem padrão das cenas</label>
+          <select class="glist-select" id="cfgVideoSource">${[["pexels", "Pexels"], ["pixabay", "Pixabay"], ["coverr", "Coverr"], ["ai_images", "Imagens geradas por IA"], ["ai_video", "Vídeos gerados por IA"]].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></div>
+        ${numRow("cfgDuration", "Duração de cada cena (s)", 5, 1, 30)}
+        ${numRow("cfgParagraphs", "Cenas por vídeo", 5, 1, 20)}
+        ${keyRow("cfgUploadPostKey", "Upload-Post", prov && prov.upload_post, "Opcional", "https://upload-post.com/")}
+        <div class="glist-row"><label for="cfgUploadPostUser" class="glist-label">Usuário Upload-Post</label>
+          <input class="glist-input" id="cfgUploadPostUser" value="${esc(prov && prov.upload_post_username || "")}" placeholder="nome de usuário" autocomplete="off" /></div>
+      </div>
+      <p class="glist-note">Upload-Post conecta canais TikTok em <a href="#" data-view="clientes">Canais</a>. Mudanças de cena e duração valem depois de reiniciar o Turbo.</p>
+
+      <div class="glist-actions">
+        <button class="btn" id="cfgDiscardBtn" type="button">Descartar</button>
+        <button class="btn primary" id="cfgSaveBtn" type="button">Salvar</button>
+      </div>
+    </div>`;
   }
 
   // ==========================================================================
@@ -1570,33 +1545,15 @@ window.CKV = (function () {
 
 
   /* ── Assistente conversacional ───────────────── */
-  function assistantChat(prefix) {
-    const channelOptions = D.CHANNELS.map(channel =>
-      "<option value=\"" + esc(channel.id) + "\">" + esc(channel.name) + " · " + esc(channel.platform) + "</option>"
-    ).join("");
-    const markup = "<div class=\"assistant-chat-shell\" id=\"assistantChatRoot\">" +
-      "<div class=\"assistant-chat-intro\"><div><div class=\"card-title\">O que você quer fazer?</div>" +
-      "<div class=\"card-note\">Descreva o vídeo que você quer, ou peça ajuda sobre canais, crescimento e trabalhos.</div></div>" +
-      "<button class=\"btn sm\" type=\"button\" id=\"assistantNewChat\">Nova conversa</button></div>" +
-      "<div class=\"assistant-chat-feed\" id=\"assistantChatFeed\" role=\"log\" aria-live=\"polite\"></div>" +
-      "<div class=\"assistant-chat-compose\">" +
-      "<div class=\"assistant-chat-suggestions\">" +
-      "<button class=\"btn sm\" type=\"button\" data-chat-suggestion>Faça um Short de 60 s com imagens de IA sobre como economizar energia</button>" +
-      "<button class=\"btn sm\" type=\"button\" data-chat-suggestion>O que falta configurar?</button>" +
-      "<button class=\"btn sm\" type=\"button\" data-chat-suggestion>Calcule meu gap para o YPP</button>" +
-      "<button class=\"btn sm\" type=\"button\" data-chat-suggestion>Avalie uma ideia de vídeo</button>" +
-      "<button class=\"btn sm\" type=\"button\" data-chat-suggestion>Crie um roteiro de Short</button>" +
-      "<button class=\"btn sm\" type=\"button\" data-chat-suggestion>Quais trabalhos estão em andamento?</button></div>" +
-      "<label class=\"assistant-chat-channel\" for=\"assistantChatChannel\">Canal de contexto" +
-      "<select id=\"assistantChatChannel\" class=\"set-select\"><option value=\"\">Escolha quando necessário</option>" + channelOptions + "</select></label>" +
-      "<label class=\"assistant-chat-channel\" for=\"assistantChatMode\">Ao pedir um vídeo" +
-      "<select id=\"assistantChatMode\" class=\"set-select\"><option value=\"plan\">Mostrar o plano antes</option><option value=\"auto\">Criar direto (automático)</option></select></label>" +
-      "<form id=\"assistantChatForm\" class=\"assistant-chat-form\">" +
-      "<textarea id=\"assistantChatInput\" rows=\"1\" maxlength=\"3000\" placeholder=\"Escreva sua mensagem…\" aria-label=\"Mensagem para o assistente\"></textarea>" +
+  // The chat fills the Criar screen's main column, which itself is #assistantChatRoot (see VIEWS.criar).
+  // The channel is named in the conversation and every video is planned first, so there are no selects.
+  function assistantChat() {
+    return "<section class=\"chat-feed\" id=\"assistantChatFeed\" role=\"log\" aria-live=\"polite\" aria-label=\"Conversa\"></section>" +
+      "<div class=\"chat-composer\"><form id=\"assistantChatForm\" class=\"assistant-chat-form\">" +
+      "<label for=\"assistantChatInput\" class=\"sr-only\">Mensagem para o assistente</label>" +
+      "<textarea id=\"assistantChatInput\" rows=\"1\" maxlength=\"3000\" placeholder=\"Ex.: troque a voz para feminina e use 45 segundos\"></textarea>" +
       "<button class=\"btn primary\" id=\"assistantChatSend\" type=\"submit\" aria-label=\"Enviar\" title=\"Enviar\">" +
-      "<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M3 11l18-8-8 18-2-7-8-3z\"/></svg></button></form>" +
-      "<div class=\"assistant-chat-footnote\">O chat não publica: os vídeos passam pela revisão. Sem canal conectado, ficam na Biblioteca.</div></div></div>";
-    return prefix ? markup.split("assistantChat").join(prefix) : markup;
+      "<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 19V5M6 11l6-6 6 6\"/></svg></button></form></div>";
   }
 
   /* ── Growth OS ──────────────────────────────── */

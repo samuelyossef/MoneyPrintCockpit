@@ -1740,21 +1740,26 @@
     if (!fields.Destino && !fields.Formato && !fields.Tema) return null;
     return { fields, tail: tail.join("\n").trim() };
   }
+  // Design: a short reply bubble, then the plan as its own article (cover, title, rows, two buttons).
   function renderPlanCard(plan, item) {
     const f = plan.fields;
-    const rows = ["Destino", "Cenas", "Tema"].filter(k => f[k])
-      .map(k => "<div><dt>" + esc(k) + "</dt><dd>" + esc(f[k]) + "</dd></div>").join("");
-    return '<div class="assistant-chat-row is-assistant"><div class="assistant-chat-bubble assistant-plan-bubble">' +
-      (plan.tail ? "<p style=\"margin:0 0 10px\">" + esc(plan.tail.split("\n")[0]) + "</p>" : "") +
-      '<article class="plan-card"><div class="plan-card-hd"><div class="plan-card-cover" aria-hidden="true"></div><div>' +
-      "<strong>" + esc(f.Tema || "Vídeo") + "</strong><p class=\"card-note\">" + esc(f.Formato || "") + "</p></div></div>" +
+    const rows = [["Canal", f.Destino], ["Cenas", f.Cenas], ["Formato", f.Formato]].filter(([, value]) => value)
+      .map(([label, value]) => "<div><dt>" + esc(label) + "</dt><dd>" + esc(value) + "</dd></div>").join("");
+    return '<div class="chat-turn">' +
+      '<div class="chat-bubble">Montei o plano. Confira e crie quando estiver certo — nada é publicado sem você mandar.</div>' +
+      '<article class="plan-card" aria-label="Plano do vídeo"><div class="plan-card-hd"><div class="plan-card-cover" aria-hidden="true"></div><div>' +
+      "<h2>" + esc(f.Tema || "Vídeo") + "</h2><p>" + esc(f.Formato || "") + "</p></div></div>" +
       '<dl class="plan-card-dl">' + rows + "</dl>" +
       '<div class="plan-card-actions"><button class="btn primary" type="button" data-plan-create>Criar vídeo</button>' +
-      '<button class="btn" type="button" data-plan-adjust>Ajustar plano</button></div></article>' +
-      (item.status ? '<div class="card-note" style="margin-top:6px">' + esc(item.status) + "</div>" : "") +
-      (item.notice ? '<div class="card-note" style="margin-top:6px;color:var(--warning-text)">' + esc(item.notice) + "</div>" : "") +
-      "</div></div>";
+      '<button class="btn plan-adjust" type="button" data-plan-adjust>Ajustar plano</button></div></article>' +
+      (item.status ? '<div class="chat-status">' + esc(item.status) + "</div>" : "") +
+      (item.notice ? '<div class="chat-status" style="color:var(--warning-text)">' + esc(item.notice) + "</div>" : "") +
+      "</div>";
   }
+  const STARTER_CHIPS = ["Faça um Short de 60 s sobre como economizar energia", "O que falta configurar?", "Quais trabalhos estão em andamento?", "Crie um roteiro de Short"];
+  const PLAN_CHIPS = ["Mais curto, 30 s", "Voz feminina", "Tom mais leve", "Formato 16:9"];
+  const chatChips = list => '<div class="chat-chips" role="group" aria-label="Respostas rápidas">' +
+    list.map(label => '<button type="button" class="chip" data-chat-suggestion>' + esc(label) + "</button>").join("") + "</div>";
 
   function bindAssistantChat(body, prefix) {
     const id = prefix || "assistantChat";
@@ -1765,29 +1770,30 @@
     const form = root.querySelector("#" + id + "Form");
     const input = root.querySelector("#" + id + "Input");
     const sendButton = root.querySelector("#" + id + "Send");
-    const channel = root.querySelector("#" + id + "Channel");
-    const mode = root.querySelector("#" + id + "Mode");
-    try { mode.value = localStorage.getItem("assistantChatMode") === "auto" ? "auto" : "plan"; } catch {}
-    mode.addEventListener("change", () => { try { localStorage.setItem("assistantChatMode", mode.value); } catch {} });
+    try { localStorage.removeItem("assistantChatMode"); } catch {}
+    const scroller = root.closest(".screen-main") || root;
 
     const render = () => {
       if (!assistantMessages.length) {
-        feed.innerHTML = '<div class="assistant-chat-welcome"><div class="assistant-avatar">MP</div><div><strong>Assistente MoneyPrinter</strong><p>Descreva o vídeo: tema, Short ou longo e, se quiser, duração, canal e se as cenas vêm do banco, de imagens de IA ou de vídeos de IA. Sem canal conectado, o vídeo fica na Biblioteca. Também digo o que está configurado e o que falta.</p></div></div>';
+        feed.innerHTML = '<div class="chat-turn"><div class="chat-bubble">Descreva o vídeo: o tema, se é Short ou longo e, se quiser, a duração, o canal e de onde vêm as cenas. Sem canal, o vídeo fica na Biblioteca. Eu mostro o plano antes de criar.</div>' +
+          chatChips(STARTER_CHIPS) + "</div>";
       } else {
-        feed.innerHTML = assistantMessages.map(item => {
-          const plan = item.role === "assistant" ? parsePlanMessage(item.content) : null;
-          if (plan) return renderPlanCard(plan, item);
-          return '<div class="assistant-chat-row ' + (item.role === "user" ? "is-user" : "is-assistant") + '">' +
-          '<div class="assistant-chat-bubble">' + esc(item.content) +
-          (item.status ? '<div class="card-note" style="margin-top:6px">' + esc(item.status) + '</div>' : "") +
-          (item.notice ? '<div class="card-note" style="margin-top:6px;color:var(--warning-text)">' + esc(item.notice) + '</div>' : "") +
-          ((item.actions || []).length ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' + item.actions.map(action => action.href
-            ? '<a class="btn sm" href="' + esc(action.href) + '" target="_blank" rel="noopener">' + esc(action.label) + '</a>'
-            : '<button class="btn sm" type="button" data-goto="' + esc(action.view) + '">' + esc(action.label) + '</button>').join("") + '</div>' : "") +
-          '</div></div>';
+        const last = assistantMessages.length - 1;
+        feed.innerHTML = assistantMessages.map((item, index) => {
+          if (item.role === "user") return '<div class="chat-bubble is-user">' + esc(item.content) + "</div>";
+          const plan = parsePlanMessage(item.content);
+          const turn = plan ? renderPlanCard(plan, item) : '<div class="chat-turn"><div class="chat-bubble">' + esc(item.content) + "</div>" +
+            (item.status ? '<div class="chat-status">' + esc(item.status) + "</div>" : "") +
+            (item.notice ? '<div class="chat-status" style="color:var(--warning-text)">' + esc(item.notice) + "</div>" : "") +
+            ((item.actions || []).length ? '<div class="chat-chips">' + item.actions.map(action => action.href
+              ? '<a class="chip" href="' + esc(action.href) + '" target="_blank" rel="noopener">' + esc(action.label) + "</a>"
+              : '<button class="chip" type="button" data-goto="' + esc(action.view) + '">' + esc(action.label) + "</button>").join("") + "</div>" : "") +
+            "</div>";
+          // Quick replies only under the newest plan, where they still apply.
+          return index === last && plan ? turn.replace(/<\/div>$/, chatChips(PLAN_CHIPS) + "</div>") : turn;
         }).join("");
       }
-      feed.scrollTop = feed.scrollHeight;
+      scroller.scrollTop = scroller.scrollHeight;
     };
     const addMessage = (role, content, extra) => {
       const message = { role, content, ...(extra || {}) };
@@ -1827,10 +1833,10 @@
       try {
         const result = await request("/assistant/chat", {
           method: "POST",
-          body: JSON.stringify({ messages: assistantMessages.slice(-16).map(({ role, content }) => ({ role, content })), channel_id: channel.value || null, mode: mode.value }),
+          body: JSON.stringify({ messages: assistantMessages.slice(-16).map(({ role, content }) => ({ role, content })), channel_id: null, mode: "plan" }),
         });
         const settingsButton = [{ label: "Abrir Configurações", view: "config" }];
-        const actions = result.action === "create_video" ? [{ label: "Acompanhar em Produções", view: "producoes" }]
+        const actions = result.action === "create_video" ? [{ label: "Acompanhar na Biblioteca", view: "producoes" }]
           : ["settings_status", "settings_needed"].includes(result.action) ? settingsButton : [];
         const message = addMessage("assistant", result.message || "Não recebi uma resposta.", { actions, notice: result.notice || "" });
         if (result.action === "create_video" && result.data && result.data.batch_id) followBatch(message, result.data.batch_id);
@@ -1939,5 +1945,5 @@
     generator.querySelector("#genBatchResults")?.scrollIntoView({ block: "nearest" });
   }
   window.CK.__openJob = jobId => openJob(jobId).catch(error => { if (lastNotify) lastNotify(error.message); });
-  window.MoneyPrinterRuntime = { request, establishRuntime, syncNotifications, syncVideos, bindGenerator, deleteJob, retryJob, stopJob, bindConfigSettings, bindYoutubeLibraryPublish, connectChannel, channelAction, saveChannel, selectCreateChannel, bindAgents, bindAssistantChat, bindGrowth, bindAnalytics, bindJobsWorkers, bindLogs, criarStageInfo };
+  window.MoneyPrinterRuntime = { request, establishRuntime, syncNotifications, syncVideos, bindGenerator, deleteJob, retryJob, stopJob, bindConfigSettings, bindYoutubeLibraryPublish, connectChannel, channelAction, saveChannel, selectCreateChannel, bindAgents, bindAssistantChat, bindGrowth, bindAnalytics, bindJobsWorkers, bindLogs, criarStageInfo, fetchProviders };
 }());
