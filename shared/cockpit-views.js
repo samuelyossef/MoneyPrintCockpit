@@ -1592,8 +1592,9 @@ window.CKV = (function () {
       "<label class=\"assistant-chat-channel\" for=\"assistantChatMode\">Ao pedir um vídeo" +
       "<select id=\"assistantChatMode\" class=\"set-select\"><option value=\"plan\">Mostrar o plano antes</option><option value=\"auto\">Criar direto (automático)</option></select></label>" +
       "<form id=\"assistantChatForm\" class=\"assistant-chat-form\">" +
-      "<textarea id=\"assistantChatInput\" rows=\"2\" maxlength=\"3000\" placeholder=\"Escreva sua mensagem…\" aria-label=\"Mensagem para o assistente\"></textarea>" +
-      "<button class=\"btn primary\" id=\"assistantChatSend\" type=\"submit\">Enviar</button></form>" +
+      "<textarea id=\"assistantChatInput\" rows=\"1\" maxlength=\"3000\" placeholder=\"Escreva sua mensagem…\" aria-label=\"Mensagem para o assistente\"></textarea>" +
+      "<button class=\"btn primary\" id=\"assistantChatSend\" type=\"submit\" aria-label=\"Enviar\" title=\"Enviar\">" +
+      "<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M3 11l18-8-8 18-2-7-8-3z\"/></svg></button></form>" +
       "<div class=\"assistant-chat-footnote\">O chat não publica: os vídeos passam pela revisão. Sem canal conectado, ficam na Biblioteca.</div></div></div>";
     return prefix ? markup.split("assistantChat").join(prefix) : markup;
   }

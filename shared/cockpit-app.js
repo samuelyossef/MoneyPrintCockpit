@@ -84,7 +84,7 @@
     period: "30d", env: "Produção", theme: "auto", soon: null,
   }, saved);
   const save = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} };
-  const scope = () => ({ org: S.org, period: S.period, env: S.env, cfgTab: S.cfgTab, sistemaTab: S.sistemaTab, bibFilter: S.bibFilter });
+  const scope = () => ({ org: S.org, period: S.period, env: S.env, cfgTab: S.cfgTab, sistemaTab: S.sistemaTab, bibFilter: S.bibFilter, bibSelectedIndex: S.bibSelectedIndex });
   const legacyAssistant = S.view === "assistant";
   // Overview, Resultados, Jobs, Notificações, Analytics, Growth OS and Agentes no longer have
   // their own nav entry: they live as tabs inside Sistema (see F.sistema in cockpit-flow.js).
@@ -105,7 +105,7 @@
     const runtime = D.__runtime || {};
     const who = [runtime.name || "Cockpit local", "Operação local", "CL"];
     document.getElementById("sidebar-root").innerHTML = `
-      <div class="sb-brand"><span class="brand-label">MoneyPrinter</span>
+      <div class="sb-brand"><span class="brand-mark" aria-hidden="true">MP</span><span class="brand-label">MoneyPrinter</span>
         <button class="icon-btn sb-collapse" id="sbCollapse" aria-label="Recolher menu">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
       </div>
@@ -248,7 +248,8 @@
     if (bibFilterBtn) { S.bibFilter = bibFilterBtn.dataset.bibFilter; save(); renderView(); return; }
     const bibCard = t.closest("[data-bib-item]");
     if (bibCard) {
-      const item = F.producoes.items()[+bibCard.dataset.bibItem];
+      S.bibSelectedIndex = +bibCard.dataset.bibItem; save();
+      const item = F.producoes.items()[S.bibSelectedIndex];
       document.querySelectorAll("#bibGrid [data-bib-item]").forEach(el => el.classList.toggle("is-selected", el === bibCard));
       const slot = document.getElementById("bibInspectorBody");
       if (slot) slot.innerHTML = F.producoes.inspector(item);
@@ -303,6 +304,8 @@
       save(); renderTopbar(); bindTopbar(); return;
     }
     if (t.closest("#sbCollapse")) { document.body.classList.toggle("sidebar-collapsed"); return; }
+    const panelToggle = t.closest("[data-panel-toggle]");
+    if (panelToggle) { document.getElementById(panelToggle.dataset.panelToggle)?.classList.toggle("is-collapsed"); return; }
     if (t.closest("#menuToggle")) { document.body.classList.toggle("sidebar-open"); return; }
     if (t.closest(".sb-backdrop")) { document.body.classList.remove("sidebar-open"); return; }
     if (t.closest(".dr-backdrop") || t.closest("#drClose")) { closeDrawer(); return; }
@@ -629,19 +632,39 @@
   }
 
   /* ── comportamentos por view ────────────────── */
-  const JOB_STATE_LABELS = { queued: "Na fila", running: "Gerando…", failed: "Falhou", interrupted: "Interrompido" };
-  function paintCriarInspector() {
+  const CRIAR_STEP_ICON = {
+    done: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#34C759"/><path d="M7.5 12.5l3 3 6-7" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    active: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="var(--separator)" stroke-width="2.5"/><path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke="var(--accent-text)" stroke-width="2.5" stroke-linecap="round"/></svg>',
+    pending: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="var(--separator)" stroke-width="2"/></svg>',
+    error: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#FF3B30"/><path d="M12 7v6M12 16.5v.5" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  };
+  const CRIAR_STEP_LABELS = ["Roteiro", "Revisão do texto", "Termos de busca", "Escolha das cenas", "Narração e montagem", "Revisão final"];
+  async function paintCriarInspector() {
     const box = document.getElementById("criarInspectorBody");
     if (!box) return;
     const jobs = D.PENDING_JOBS || [];
-    box.innerHTML = jobs.length ? jobs.map(j => `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)">
-        <div style="min-width:0">
-          <div style="font-weight:500;color:var(--ink);font-size:13px">${safe(j.subject)}</div>
-          <div style="font-size:11.5px;color:var(--muted)">${safe(j.format === "long" ? "Vídeo longo" : "Short")} · ${safe(JOB_STATE_LABELS[j.state] || j.state)}${j.error ? " — " + safe(j.error) : ""}</div>
+    if (!jobs.length) { box.innerHTML = `<div class="card-note">Nada em andamento agora.</div>`; return; }
+    const details = await Promise.all(jobs.map(j => window.MoneyPrinterRuntime.request(`/jobs/${encodeURIComponent(j.id)}`).catch(() => j)));
+    box.innerHTML = details.map(job => {
+      const info = window.MoneyPrinterRuntime.criarStageInfo(job);
+      return `<div class="criar-job-card">
+        <div class="criar-job-hd">
+          <div class="criar-job-thumb" aria-hidden="true"></div>
+          <div style="min-width:0">
+            <strong>${safe(job.subject)}</strong>
+            <div class="card-note">${safe(job.format === "long" ? "Vídeo longo" : "Short")}</div>
+            <div class="criar-job-stage">${safe(info.label)}</div>
+          </div>
         </div>
-        <button class="btn sm" type="button" data-open-job="${safe(j.id)}">Abrir</button>
-      </div>`).join("") : `<div class="card-note">Nada em andamento agora.</div>`;
+        <div class="criar-job-progress" role="progressbar" aria-valuenow="${Math.round(info.pct)}" aria-valuemin="0" aria-valuemax="100"><div style="width:${info.pct}%"></div></div>
+        <ol class="criar-job-steps">${CRIAR_STEP_LABELS.map((label, i) => `<li class="is-${info.steps[i]}">${CRIAR_STEP_ICON[info.steps[i]]}${label}</li>`).join("")}</ol>
+        ${info.steps.includes("error") ? `<div class="criar-job-tip">${safe(job.error || "Precisa de atenção.")}</div>` : ""}
+        <div class="criar-job-actions">
+          <button class="btn sm" type="button" data-open-job="${safe(job.id)}">Abrir</button>
+          <button class="criar-job-link" type="button" data-view="producoes">Ver todos os vídeos</button>
+        </div>
+      </div>`;
+    }).join("");
   }
   function afterRender() {
     const body = document.getElementById("viewBody");
@@ -655,6 +678,16 @@
         window.MoneyPrinterRuntime.syncVideos().then(() => { paintCriarInspector(); renderSidebar(); });
       }, 6000);
     } else if (criarPoll) { clearInterval(criarPoll); criarPoll = null; }
+    const bibSearch = body.querySelector("#bibSearch");
+    if (bibSearch) bibSearch.addEventListener("input", () => {
+      const term = bibSearch.value.trim().toLowerCase();
+      const filterLabel = ["Pronto", "Em produção", "Pausado", "Publicado"].includes(S.bibFilter) ? S.bibFilter : "Todos";
+      const shown = F.producoes.items().map((item, index) => [item, index])
+        .filter(([item]) => (filterLabel === "Todos" || item.status === filterLabel) && (!term || item.title.toLowerCase().includes(term)));
+      const grid = document.getElementById("bibGrid");
+      if (grid) grid.innerHTML = shown.length ? shown.map(([item, index]) => F.producoes.card(item, index)).join("")
+        : `<div class="empty"><div class="empty-t">Nada encontrado</div><div class="empty-s">Ajuste a busca ou o filtro.</div></div>`;
+    });
     const channelLanguage = body.querySelector('[data-cfield="language"]');
     const channelVoices = [...body.querySelectorAll('[data-vfield$=".voice_name"]')];
     const syncChannelVoices = () => {
