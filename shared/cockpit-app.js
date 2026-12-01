@@ -209,7 +209,7 @@
       const el = document.getElementById(id);
       if (!el || el.type === "password" && !value) return;
       if (el.tagName === "SELECT" && ![...el.options].some(o => o.value === value)) return;
-      el.value = value;
+      el.value = value; el.dataset.dirty = "1"; // applyConfigDefaults must not overwrite it
     });
     const main = body.querySelector(".screen-main");
     if (main && top) main.scrollTop = top;
@@ -250,7 +250,7 @@
     if (t.closest("[data-reset]")) { S.org = "all"; S.period = "30d"; S.env = "Produção"; refresh(); return; }
     const per = t.closest("[data-persona]");
     if (per) { S.persona = per.dataset.persona; S.view = "overview"; closePops(); save(); renderSidebar(); renderView(); return; }
-    const nav = t.closest("[data-view]"); if (nav) { go(nav.dataset.view); return; }
+    const nav = t.closest("[data-view]"); if (nav) { if (nav.tagName === "A") e.preventDefault(); go(nav.dataset.view); return; }
     const goto = t.closest("[data-goto]"); if (goto) { if (goto.dataset.jobId) D.__openJob?.(goto.dataset.jobId); else go(goto.dataset.goto); return; }
     const library = t.closest("[data-open-library]");
     if (library) {

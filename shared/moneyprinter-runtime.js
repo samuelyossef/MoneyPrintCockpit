@@ -587,7 +587,7 @@
   }
 
   function applyConfigDefaults(body, defaults) {
-    const set = (selector, val) => { const el = body.querySelector(selector); if (el && val !== undefined) el.value = val; };
+    const set = (selector, val) => { const el = body.querySelector(selector); if (el && val !== undefined && !el.dataset.dirty) el.value = val; };
     set("#cfgVideoSource", defaults.video_source); set("#cfgDuration", defaults.video_clip_duration); set("#cfgParagraphs", defaults.paragraph_number);
     set("#cfgLanguage", defaults.video_language); set("#cfgVoice", defaults.voice_name);
     set("#cfgFontSize", defaults.font_size); set("#cfgTextColor", defaults.text_fore_color); set("#cfgStrokeColor", defaults.stroke_color);
