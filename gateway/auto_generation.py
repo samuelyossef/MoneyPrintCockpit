@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import shutil
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -30,7 +31,7 @@ EDITABLE_SETTINGS = {
     "video_transition_mode", "video_clip_speed", "subtitle_enabled",
     "subtitle_position", "font_size", "text_fore_color", "stroke_color",
     "stroke_width", "bgm_type", "bgm_volume",
-    "video_source",
+    "video_source", "ai_mix_rule",
 }
 LEASE_SECONDS = 90
 
@@ -70,19 +71,30 @@ def _effective_context(project: dict[str, Any], channel: dict[str, Any], request
         **m.channel_generation_settings(channel, format), **request.settings,
         **m.FORMAT_LOCKED[format],
     }
+    generated_sources = {*m.AI_SOURCES, *m.MIXED_SOURCES}
     if settings.get("video_source") in {"", "stock"}:
         settings["video_source"] = m.generation_defaults(format).get("video_source", "pexels")
-        if settings["video_source"] in m.AI_SOURCES:
+        if settings["video_source"] in generated_sources:
             settings["video_source"] = "pexels"
     channel_source = str(channel.get("image_source") or "")
-    if channel_source in m.AI_SOURCES and "video_source" not in request.settings:
+    if channel_source in generated_sources and "video_source" not in request.settings:
         settings["video_source"] = channel_source
-    elif channel_source == "stock" and settings.get("video_source") in m.AI_SOURCES and "video_source" not in request.settings:
+    elif channel_source == "stock" and settings.get("video_source") in generated_sources and "video_source" not in request.settings:
         settings["video_source"] = "pexels"
-    if settings.get("video_source") not in {"pexels", "pixabay", "coverr", *m.AI_SOURCES}:
+    if settings.get("video_source") not in {"pexels", "pixabay", "coverr", *generated_sources}:
         raise HTTPException(status_code=422, detail="Origem das imagens inválida.")
-    if settings.get("video_source") in m.AI_SOURCES and not m.ai_source_ready(settings["video_source"]):
+    if settings.get("video_source") in generated_sources and not m.ai_source_ready(settings["video_source"]):
         raise HTTPException(status_code=409, detail=m.ai_source_missing_detail(settings["video_source"]))
+    # The screen's choice, then the channel's, then Configurações.
+    settings["ai_mix_rule"] = str(request.settings.get("ai_mix_rule") or channel.get("ai_mix_rule")
+                                  or settings.get("ai_mix_rule") or "fallback")
+    if settings["ai_mix_rule"] not in m.AI_MIX_RULES:
+        raise HTTPException(status_code=422, detail="Critério de uso da IA inválido.")
+    try:
+        settings["ai_mix_ratio"] = min(90, max(10, int(settings.get("ai_mix_ratio") or 30)))
+        settings["ai_video_max_scenes"] = min(m.MAX_VISUAL_TERMS, max(0, int(settings.get("ai_video_max_scenes", 20))))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Proporção ou limite de vídeos de IA inválido.") from None
     if settings.get("video_language") not in m.VOICE_CHOICES:
         raise HTTPException(status_code=422, detail="Idioma de narração não suportado.")
     if "video_language" in request.settings and "voice_name" not in request.settings:
@@ -108,6 +120,16 @@ def _effective_context(project: dict[str, Any], channel: dict[str, Any], request
         raise HTTPException(status_code=422, detail="Shorts aceitam 60, 75 ou 90 segundos e de 1 a 5 vídeos.")
     if format == "long" and target not in {5, 8, 10, 15}:
         raise HTTPException(status_code=422, detail="Vídeos longos aceitam 5, 8, 10 ou 15 minutos.")
+    if settings["video_source"] == "ai_video":
+        # Every scene is a clip billed per second: refuse before spending anything.
+        longest = m.script_duration_budget(format, target, float(settings["voice_rate"]),
+                                           str(settings.get("voice_name") or ""))["maximum_seconds"]
+        clips = math.ceil(float(longest) / clip_seconds)
+        if clips > settings["ai_video_max_scenes"]:
+            raise HTTPException(status_code=422, detail=(
+                f"Este vídeo pode precisar de até {clips} clipes de vídeo de IA, acima do limite de "
+                f"{settings['ai_video_max_scenes']} por vídeo. Aumente o limite em Configurações, use cenas mais longas "
+                "ou escolha Banco + vídeos de IA."))
     if settings.get("video_concat_mode") not in m.VIDEO_CONCAT_MODES:
         raise HTTPException(status_code=422, detail="Modo de imagens inválido.")
     base_prompt = _unique_text(str(settings.get("custom_system_prompt") or ""), project.get("prompt_base") or "", request.screen_system_prompt)
@@ -120,7 +142,7 @@ def _effective_context(project: dict[str, Any], channel: dict[str, Any], request
         raise HTTPException(status_code=422, detail="Os prompts do canal e do gerador juntos excedem 12.000 caracteres.")
     return {
         "format": format,
-        "channel": {key: channel[key] for key in ("id", "name", "platform", "niche", "language", "system_prompt", "persona", "visual_style", "image_source")},
+        "channel": {key: channel.get(key, "") for key in ("id", "name", "platform", "niche", "language", "system_prompt", "persona", "visual_style", "image_source", "ai_mix_rule")},
         "settings": settings,
         "editorial": editorial,
         "render_system_prompt": base_prompt,
@@ -719,6 +741,35 @@ async def _generate_script(subject: str, requirements: str, context: dict[str, A
     raise last_error
 
 
+async def _ai_first_scenes(chunks: list[str], terms: list[str], context: dict[str, Any], subject: str) -> list[int]:
+    """Scenes the mixed sources generate before asking the banks. Any other scene still falls back to
+    the AI when no bank material is approved."""
+    settings = context["settings"]
+    rule, count = settings.get("ai_mix_rule") or "fallback", len(chunks)
+    if rule == "ratio":
+        wanted = max(1, round(count * int(settings.get("ai_mix_ratio") or 30) / 100))
+        return [position * count // wanted for position in range(wanted)]  # evenly spread, opening scene first
+    if rule != "agent" or not count:
+        return []
+    numbered = "\n".join(f"{index + 1}. {chunk} (busca: {terms[index]})" for index, chunk in enumerate(chunks))
+    try:
+        result = await main_module().llm_json_object(
+            f"Tema do vídeo: {subject}. Estilo visual: {context.get('visual_guide', '')}.\n"
+            f"Trechos numerados da narração:\n{numbered}\n"
+            "Um banco de filmagens reais (Pexels, Pixabay) mostra bem pessoas, lugares, objetos e ações comuns. "
+            "Indique os números dos trechos que esse banco dificilmente mostraria com fidelidade: conceitos abstratos, "
+            "dados ou gráficos, processos internos do corpo ou de máquinas, cenas históricas, futuras ou hipotéticas, "
+            "criaturas ou situações improváveis. Os demais ficam com o banco. "
+            'Responda apenas JSON: {"scenes": [números dos trechos]}.',
+            task="json", max_tokens=300, label="as cenas que a IA vai gerar",
+        )
+    except (HTTPException, ValueError, TypeError) as exc:
+        logger.warning("O agente não escolheu cenas para a IA; todas começam pelo banco: %s", getattr(exc, "detail", exc))
+        return []
+    picks = result.get("scenes")
+    return sorted({value - 1 for value in picks if type(value) is int and 1 <= value <= count}) if isinstance(picks, list) else []
+
+
 async def _repair_duration_script(generated: dict[str, Any], context: dict[str, Any]) -> str:
     m = main_module()
     previous = generated.get("repair_previous_script") or ""
@@ -906,15 +957,25 @@ async def _prepare_and_submit(item: dict[str, Any], owner: str) -> None:
             index = len(scenes)
             scenes.append({"index": index, "narration": chunks[index], "query": terms[index], "candidates": [], "selected": None})
         missing = [index for index, scene in enumerate(scenes) if not scene.get("selected")]
+        source = context["settings"].get("video_source")
+        if source in m.MIXED_SOURCES and ("ai_first_scenes" not in generated
+                                          or not any(scene.get("candidates") for scene in scenes)):
+            # Saved with the scenes, so a resumed or repaired item keeps the same split; a new script
+            # (fresh scenes) gets a new one.
+            generated["ai_first_scenes"] = await _ai_first_scenes(chunks, terms, context, generated["subject"])
+        # Clips already generated were paid for, approved or not; resumes and repairs count them too.
+        spent = sum(candidate.get("generated") is True and candidate.get("kind") == "video"
+                    for scene in scenes for candidate in scene.get("candidates", []))
+        curation = {**context, "subject": generated["subject"], "ai_first_scenes": generated.get("ai_first_scenes") or [],
+                    "ai_budget": {"video": max(0, int(context["settings"].get("ai_video_max_scenes", 20)) - spent)}}
         # Bounded batches keep provider load predictable and preserve completed scenes on failure.
         for start in range(0, len(missing), 3):
             indices = missing[start:start + 3]
             results = await asyncio.gather(*(
                 specialists.curate_scene(item_id, index, chunks[index], scenes[index].get("query") or terms[index],
-                                         {**context, "subject": generated["subject"]}, set(scenes[index]["excluded_ids"]))
+                                         curation, set(scenes[index]["excluded_ids"]))
                 if scenes[index].get("excluded_ids") else
-                specialists.curate_scene(item_id, index, chunks[index], scenes[index].get("query") or terms[index],
-                                         {**context, "subject": generated["subject"]})
+                specialists.curate_scene(item_id, index, chunks[index], scenes[index].get("query") or terms[index], curation)
                 for index in indices
             ), return_exceptions=True)
             used = {scene["selected"] for scene in scenes if scene.get("selected")}
@@ -929,8 +990,10 @@ async def _prepare_and_submit(item: dict[str, Any], owner: str) -> None:
                     used.add(result["selected"])
                 else:
                     banks = "; ".join(result.get("search_errors") or [])
+                    ai = result.get("ai_skipped") or next((candidate["reason"] for candidate in reversed(result["candidates"])
+                                                           if candidate.get("generated") and candidate.get("reason")), "")
                     failures.append(PauseGeneration(f"O trecho {index + 1} não tem imagem ou vídeo coerente. Escolha uma alternativa ou ajuste a busca."
-                                                    + (f" Bancos: {banks}." if banks else "")))
+                                                    + (f" Bancos: {banks}." if banks else "") + (f" IA: {ai}." if ai else "")))
             generated["scenes"] = scenes
             _save(item_id, owner, "visual_curator", generated)
             if failures:

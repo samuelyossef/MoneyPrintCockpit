@@ -4,6 +4,12 @@ Mudanças relevantes do MoneyPrinter Cockpit são registradas aqui por versão. 
 
 ## [Unreleased]
 
+- Origens mistas de cenas: "Banco + imagens de IA" e "Banco + vídeos de IA". Cada cena busca primeiro no banco, e a IA gera as que o banco não cobre. O critério "Quando usar IA" (Configurações, perfil do canal ou Criar) também pode mandar para a IA as cenas que o agente considerar difíceis para um banco ou uma proporção fixa delas. "Máximo de clipes de vídeo de IA por vídeo" limita o gasto com vídeo de IA, e um vídeo só de IA que possa passar desse limite é recusado antes de começar.
+- Cenas de IA: o pedido usa a busca do agente de palavras-chave, a imagem reprovada ganha uma segunda tentativa com o motivo da reprovação e o vídeo é julgado pelo quadro do meio.
+- Correção: desde a mudança que passou a criar o contexto SSL uma só vez, a curadoria pelos bancos falhava em toda busca com "Não foi possível preparar o vídeo": três funções usavam um nome que não existia no módulo.
+- Correção: a revisão final de um vídeo com cenas de IA terminava em erro porque procurava a página de origem do banco.
+- O revisor ortográfico reserva resposta proporcional ao roteiro. Antes, roteiros de 10 a 15 minutos podiam voltar cortados.
+
 - Tela Criar no formato de chat: o assistente fica no centro e, ao lado, o painel "Em produção" (vídeo gerando, fila e prontos recentes), atualizado pela sincronização de vídeos. O formulário antigo continua em "Criar com formulário". Os balões do chat seguem o novo visual.
 - O chat da tela Criar e o do painel lateral mostram a mesma conversa. Antes, um não via as mensagens do outro.
 - Desempenho: o Cockpit abre sem tela em branco, porque a barra lateral e a barra do topo aparecem antes de `/api/status` responder. O gateway passa a criar o contexto SSL uma só vez. Antes, cada cliente HTTP recarregava o pacote de certificados (2 a 10 s no Windows) e travava todas as requisições: as chamadas da abertura caíram de 3 a 5 s para cerca de 0,2 s.

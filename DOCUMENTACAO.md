@@ -138,6 +138,25 @@ O Turbo baixa até três materiais em paralelo, reutiliza um cache local de 10 G
 
 Roteiros recebem orientação de abertura, progressão, exemplos, conclusão e texto próprio para narração. Uma reprovação editorial permite uma tentativa automática de correção. Roteiros enviados ou revisados manualmente continuam sob controle de quem opera. O painel mostra duração estimada, quantidade de palavras e frases longas. Essas estimativas não substituem a duração medida no áudio.
 
+### Origem das cenas
+
+A origem vale por vídeo e é escolhida no Criar, no chat, no perfil do canal ou em Configurações, nessa ordem de prioridade.
+
+| Origem | O que acontece em cada cena |
+| --- | --- |
+| Pexels, Pixabay ou Coverr | Busca no banco escolhido e, se ele não trouxer cena que sirva, nos outros com chave. Sem cena aprovada, a geração pausa para escolha manual. |
+| Imagens ou vídeos gerados por IA | Todas as cenas vêm da função Imagem ou Vídeo. |
+| Banco + imagens de IA, Banco + vídeos de IA | Banco primeiro. A IA gera a cena quando nenhum material do banco é aprovado, inclusive sem chave de banco. |
+
+Nas origens mistas, "Quando usar IA" define as cenas que a IA gera antes de consultar o banco:
+- **Só quando o banco não tiver cena boa** (padrão): nenhuma.
+- **O agente escolhe:** o modelo de Texto indica os trechos que um banco de filmagens reais dificilmente mostra, como conceitos abstratos, dados, processos internos e cenas históricas ou hipotéticas.
+- **Proporção fixa:** a porcentagem configurada, distribuída ao longo do vídeo a partir da abertura.
+
+Nos três critérios, a IA continua sendo a reserva das demais cenas. Toda cena gerada passa pelo mesmo juiz de visão do banco. Uma imagem reprovada ganha uma segunda tentativa com o motivo da reprovação. Um vídeo de IA tem uma tentativa só, porque é cobrado por segundo. "Máximo de clipes de vídeo de IA por vídeo" (padrão 20) limita esse gasto: só IA em vídeo é recusado antes de começar quando a duração pode passar do limite, e o misto para de gerar ao atingi-lo e pausa a cena para escolha manual.
+
+### Curadoria e revisão
+
 A curadoria compara até cinco candidatos por cena. Até três cenas são avaliadas ao mesmo tempo. Downloads preferem a versão Full HD disponível. A revisão final mede o áudio com FFmpeg e bloqueia pico de -40 dB ou menos e silêncios acima de quatro segundos. Essa medição não transcreve a voz nem comprova pronúncia.
 
 Trabalhos antigos são considerados parados depois de 45 minutos (Short), 180 minutos (vídeo longo) ou 360 minutos na fila. Esses prazos vêm de `SHORT_STALE_MINUTES`, `LONG_STALE_MINUTES` e `QUEUE_STALE_MINUTES`.
@@ -178,8 +197,8 @@ Em Configurações › Modelos e IA ficam as chaves de cada provedor (uma por pr
 | --- | --- | --- |
 | Texto | Roteiros, metadados, estratégia, chat e o roteiro do Short no Turbo | Kimi (Moonshot), NVIDIA, OpenRouter |
 | Visão | Julgar as cenas na curadoria e revisar vídeos prontos. Sem escolha, usa o modelo de Texto | NVIDIA, OpenRouter |
-| Imagem | Origem "Imagens geradas por IA" e miniaturas. Sem escolha, usa NVIDIA FLUX.1 Schnell | NVIDIA, OpenRouter |
-| Vídeo | Origem "Vídeos gerados por IA". Desativado até ser escolhido | OpenRouter |
+| Imagem | Origens "Imagens geradas por IA" e "Banco + imagens de IA", e miniaturas. Sem escolha, usa NVIDIA FLUX.1 Schnell | NVIDIA, OpenRouter |
+| Vídeo | Origens "Vídeos gerados por IA" e "Banco + vídeos de IA". Desativado até ser escolhido | OpenRouter |
 
 No OpenRouter, a geração de vídeo é assíncrona: o app envia o pedido, acompanha o andamento a cada 10 s por até 10 minutos e baixa o MP4. Cada clipe é cobrado por segundo. Reinicie o Turbo depois de trocar o modelo de Texto.
 
@@ -196,7 +215,7 @@ O chat responde em linguagem natural com o provedor de linguagem já configurado
 
 Para pedir um vídeo, diga o tema e se é Short ou vídeo longo. Opcionalmente, diga também:
 - a duração: Short de 60, 75 ou 90 s; longo de 5, 8, 10 ou 15 min. O padrão é 75 s ou 8 min.
-- a origem das cenas: banco de filmagens, imagens geradas por IA ou vídeos gerados por IA. O padrão é o do canal ou das Configurações.
+- a origem das cenas: banco de filmagens, imagens ou vídeos gerados por IA, ou banco com imagens ou vídeos de IA. O padrão é o do canal ou das Configurações.
 - o canal.
 
 Sem canal conectado, ou se você disser "sem canal", o vídeo é feito no canal interno **Biblioteca**. Ele não aparece em Canais e nunca é publicado: o vídeo fica em Produções para assistir e baixar. Depois de criar o vídeo, o chat mostra o andamento a cada 5 s e oferece "Assistir" quando o vídeo fica pronto.

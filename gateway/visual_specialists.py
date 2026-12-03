@@ -10,6 +10,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
+from uuid import uuid4
 
 import httpx
 from fastapi import HTTPException
@@ -56,7 +57,7 @@ def _safe_url(url: str) -> bool:
 
 
 async def _get_json(url: str, *, params: dict[str, Any], headers: dict[str, str] | None = None) -> dict[str, Any]:
-    async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=25, follow_redirects=False) as client:
+    async with httpx.AsyncClient(verify=main_module().SSL_CONTEXT, timeout=25, follow_redirects=False) as client:
         response = await client.get(url, params=params, headers=headers)
         response.raise_for_status()
         data = response.json()
@@ -183,7 +184,7 @@ async def fetch_preview(url: str) -> bytes:
     if not _safe_url(url):
         return b""
     try:
-        async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=20, follow_redirects=False) as client:
+        async with httpx.AsyncClient(verify=main_module().SSL_CONTEXT, timeout=20, follow_redirects=False) as client:
             response = await client.get(url)
             response.raise_for_status()
     except httpx.HTTPError:
@@ -203,7 +204,7 @@ async def download_candidate(candidate: dict[str, Any], item_id: str, scene_inde
     extension = "jpg" if candidate["kind"] == "image" else "mp4"
     target = material_root(item_id) / f"scene{scene_index:03d}option{alternative_index}.{extension}"
     target.parent.mkdir(parents=True, exist_ok=True)
-    async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(30, read=120), follow_redirects=False) as client:
+    async with httpx.AsyncClient(verify=main_module().SSL_CONTEXT, timeout=httpx.Timeout(30, read=120), follow_redirects=False) as client:
         for _ in range(3):
             async with client.stream("GET", url) as response:
                 if response.is_redirect:
@@ -310,7 +311,7 @@ async def judge_frame(frame: bytes, prompt: str) -> dict[str, Any]:
         # Routed (free) models may reason first; reasoning counts against max_tokens, as in llm_chat.
         body.update(reasoning={"effort": "low"}, max_tokens=300 + m.OPENROUTER_REASONING_HEADROOM)
     try:
-        async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(30, read=120)) as client:
+        async with httpx.AsyncClient(verify=main_module().SSL_CONTEXT, timeout=httpx.Timeout(30, read=120)) as client:
             for attempt in range(3):
                 try:
                     response = await client.post(f"{base_url}/chat/completions", headers={"Authorization": f"Bearer {key}"}, json=body)
@@ -376,7 +377,8 @@ async def proofread_script(script: str, language: str) -> dict[str, Any]:
         "Use formas naturais e inequívocas para a voz e para a legenda. Se já estiver correto, devolva o texto sem alterações. "
         'Responda JSON: {"script": "roteiro integral revisado", "corrections": ["descrições curtas"]}.\nRoteiro:\n'
         + script[:40000],
-        task="json", max_tokens=4096, label="revisão ortográfica",
+        # The whole script comes back: a fixed 4096 cut 10-15 minute scripts short.
+        task="json", max_tokens=max(4096, round(len(script.split()) * 2.5)), label="revisão ortográfica",
     )
     corrected = str(result.get("script") or "").strip()
     if not corrected:
@@ -400,63 +402,121 @@ def choose_scene_material(scene: dict[str, Any], used: set[str] | None = None) -
             for candidate in scene["candidates"] if candidate["id"] != selected["id"]
         ][:5]
         motion = "movimento de vídeo" if selected.get("kind") == "video" else "imagem estática"
-        provider = selected.get("provider") or "banco de stock"
+        generated = bool(selected.get("generated"))
+        provider = selected.get("provider") or ("IA" if generated else "banco de stock")
         scene["selection"] = {
             "chosen_id": selected["id"], "score": selected.get("score"), "kind": selected.get("kind"),
-            "provider": provider, "cost": "gratuito", "discarded": discarded,
+            "provider": provider, "cost": "crédito de IA" if generated else "gratuito", "discarded": discarded,
         }
         scene["selection_reason"] = (
-            f"Relevância {float(selected.get('score') or 0):.0f}, {motion}, stock gratuito ({provider}). "
+            f"Relevância {float(selected.get('score') or 0):.0f}, {motion}, "
+            f"{f'gerado por IA ({provider})' if generated else f'stock gratuito ({provider})'}. "
             + ("Descartados: " + ", ".join(f"{item['id']} ({item['reason']})" for item in discarded[:3]) if discarded else "Nenhuma alternativa restante.")
         )
         scene["selection"]["reason"] = scene["selection_reason"]
 
 
-async def curate_scene(item_id: str, index: int, chunk: str, query: str, context: dict[str, Any],
-                       excluded_ids: set[str] | None = None) -> dict[str, Any]:
+async def _add_ai_candidate(scene: dict[str, Any], item_id: str, context: dict[str, Any], kind: str) -> None:
+    """Generate one scene with the Imagem or Vídeo function and judge it like a stock candidate.
+
+    Images get a second try that carries the vision judge's objection. A video clip is billed per
+    second: one try, counted against the shared ``context["ai_budget"]["video"]``.
+    """
+    from gateway.services.visuals import generate_image, generate_video
+
+    m = main_module()
     settings = context["settings"]
     aspect, clip_seconds = settings["video_aspect"], float(settings["video_clip_duration"])
-    scene = {"index": index, "narration": chunk, "query": query, "expected": chunk, "candidates": [], "selected": None}
-    seen = set(excluded_ids or set())
-    if settings.get("video_source") in {"ai_images", "ai_video"}:
-        from gateway.services.visuals import generate_image, generate_video
-
-        video = settings["video_source"] == "ai_video"
-        kind = "video" if video else "image"
-        provider = main_module().function_config(kind)[0]
-        width, height = (768, 1344) if aspect == "9:16" else (1344, 768)
+    video = kind == "video"
+    provider = m.function_config(kind)[0]
+    width, height = (768, 1344) if aspect == "9:16" else (1344, 768)
+    mixed = settings.get("video_source") in m.MIXED_SOURCES
+    # Next to real footage a generated scene should look filmed, not illustrated.
+    style = context.get("visual_guide") or ("photorealistic, natural light, like real stock footage" if mixed
+                                            else "cinematic editorial illustration")
+    objection = ""
+    for _ in range(1 if video else 2):
+        budget = context.get("ai_budget")
+        if video and budget is not None:
+            # Checked and spent before any await, so scenes curated together cannot overspend.
+            if budget.get("video", 0) <= 0:
+                scene["ai_skipped"] = "limite de vídeos de IA por vídeo atingido (Configurações)"
+                return
+            budget["video"] -= 1
+        option = len(scene["candidates"])
         prompt = (
-            f"Create a coherent cinematic {'video clip' if video else 'illustration'} for a video about {context.get('subject', '')}. "
-            f"Show this narration literally and clearly: {chunk}. "
-            f"Visual style: {context.get('visual_guide', '') or 'cinematic editorial illustration'}. "
-            "No text, letters, logos, watermarks, borders, or split panels."
+            f"{'A short cinematic video clip' if video else 'A cinematic still image'} for a video about {context.get('subject', '')}. "
+            f"Main subject: {scene['query']}. It illustrates this narration: {scene['narration']}. "
+            f"Visual style: {style}. "
+            + (f"A previous attempt was rejected because: {objection}. Avoid that. " if objection else "")
+            + "No text, letters, logos, watermarks, borders, or split panels."
         )
-        data = await generate_video(prompt, clip_seconds, aspect) if video else await generate_image(prompt, width, height)
-        path = material_root(item_id) / f"scene{index:03d}option0.{'mp4' if video else 'jpg'}"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-        info = await asyncio.to_thread(probe, path)
-        record = {
-            "id": f"{provider}-{kind}-{index}", "provider": provider, "kind": kind, "status": "rejected",
-            "width": info["width"], "height": info["height"], "duration": clip_seconds,
-            "query": query, "filename": path.name,
+        record: dict[str, Any] = {
+            "id": f"{provider}-{kind}-{scene['index']}-{uuid4().hex[:8]}", "provider": provider, "kind": kind,
+            "status": "rejected", "generated": True, "source_page": "", "duration": clip_seconds, "query": scene["query"],
         }
-        if info["width"] < 500 or info["height"] < 500 or not aspect_matches(record, aspect):
-            record["reason"] = f"{'O vídeo gerado' if video else 'A imagem gerada'} não atende à resolução ou proporção exigida."
-        else:
-            frame = await asyncio.to_thread(sample_frame, path)
-            verdict = await judge_frame(
-                frame,
-                f"Avalie a imagem gerada para o tema {context.get('subject', '')}. Narração exata deste trecho: {chunk}. "
-                f"Estilo obrigatório: {context.get('visual_guide', '')}. Aprove somente se a cena representar diretamente a narração.",
-            )
-            record.update(verdict)
-            record["status"] = "approved" if verdict["approved"] else "rejected"
-            if record["status"] == "approved":
-                scene["selected"] = record["id"]
+        try:
+            data = await generate_video(prompt, clip_seconds, aspect) if video else await generate_image(prompt, width, height)
+            path = material_root(item_id) / f"scene{scene['index']:03d}option{option}.{'mp4' if video else 'jpg'}"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            info = await asyncio.to_thread(probe, path)
+            record.update(width=info["width"], height=info["height"], filename=path.name)
+            if info["width"] < 500 or info["height"] < 500 or not aspect_matches(record, aspect):
+                record["reason"] = f"{'O vídeo gerado' if video else 'A imagem gerada'} não atende à resolução ou proporção exigida."
+            else:
+                frame = await asyncio.to_thread(sample_frame, path, info["duration"] / 2 if video else 0)
+                verdict = await judge_frame(
+                    frame,
+                    f"Avalie {'um quadro do vídeo gerado' if video else 'a imagem gerada'} por IA para o tema {context.get('subject', '')}. "
+                    f"Narração exata deste trecho: {scene['narration']}. Estilo obrigatório: {style}. "
+                    "Aprove somente se a cena representar diretamente a narração. Reprove texto ou letras na imagem, "
+                    "marcas d'água, rostos ou mãos deformados e elementos estranhos ao tema.",
+                )
+                record.update(verdict)
+                record["status"] = "approved" if verdict["approved"] else "rejected"
+        except (HTTPException, OSError, ValueError, subprocess.SubprocessError) as exc:
+            record["reason"] = str(getattr(exc, "detail", exc))[:500]
         scene["candidates"].append(record)
+        if record["status"] == "approved":
+            return
+        objection = str(record.get("reason") or "")
+
+
+async def curate_scene(item_id: str, index: int, chunk: str, query: str, context: dict[str, Any],
+                       excluded_ids: set[str] | None = None) -> dict[str, Any]:
+    """One scene's material: from the banks, from the AI, or (mixed) banks with the AI filling in."""
+    m = main_module()
+    source = context["settings"].get("video_source") or "pexels"
+    scene = {"index": index, "narration": chunk, "query": query, "expected": chunk, "candidates": [], "selected": None}
+    if source in m.AI_SOURCES:
+        await _add_ai_candidate(scene, item_id, context, m.AI_SOURCES[source])
         choose_scene_material(scene)
         return scene
+    ai_kind = m.MIXED_SOURCES.get(source)
+    if ai_kind and index in (context.get("ai_first_scenes") or ()):
+        scene["ai_first"] = True
+        await _add_ai_candidate(scene, item_id, context, ai_kind)
+        if any(candidate.get("status") == "approved" for candidate in scene["candidates"]):
+            choose_scene_material(scene)
+            return scene
+    try:
+        await _curate_stock(scene, item_id, context, set(excluded_ids or set()), "pexels" if ai_kind else source)
+    except HTTPException as exc:
+        if not ai_kind:
+            raise
+        # No bank key or every bank down: the AI can still cover the scene.
+        scene["search_errors"] = list(dict.fromkeys([*scene.get("search_errors", []), str(exc.detail)[:300]]))
+    if ai_kind and not scene["selected"] and not scene.get("ai_first"):
+        await _add_ai_candidate(scene, item_id, context, ai_kind)
+    choose_scene_material(scene)
+    return scene
+
+
+async def _curate_stock(scene: dict[str, Any], item_id: str, context: dict[str, Any], seen: set[str], bank: str) -> None:
+    settings = context["settings"]
+    aspect, clip_seconds = settings["video_aspect"], float(settings["video_clip_duration"])
+    index, chunk, query = scene["index"], scene["narration"], scene["query"]
     for search_index in range(2):
         if search_index:
             try:
@@ -476,7 +536,7 @@ async def curate_scene(item_id: str, index: int, chunk: str, query: str, context
                 scene["search_repair_error"] = str(getattr(exc, "detail", exc))[:300]
                 break
         errors: list[str] = []
-        candidates = await search_stock(scene["query"], aspect, clip_seconds, settings.get("video_source") or "pexels", errors)
+        candidates = await search_stock(scene["query"], aspect, clip_seconds, bank, errors)
         if errors:
             scene["search_errors"] = list(dict.fromkeys([*scene.get("search_errors", []), *errors]))
         candidates.sort(key=lambda candidate: candidate.get("kind") != "video")
@@ -519,8 +579,6 @@ async def curate_scene(item_id: str, index: int, chunk: str, query: str, context
                 break
         if scene["selected"]:
             break
-    choose_scene_material(scene)
-    return scene
 
 
 def approved_materials(item_id: str, scenes: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -564,7 +622,7 @@ async def inspect_final_video(path: Path, scenes: list[dict[str, Any]], settings
     async def review_frame(index: int, scene: dict[str, Any]) -> dict[str, Any]:
         offset = min(info["duration"] - 0.2, (index + 0.5) * info["duration"] / len(scenes))
         frame = await asyncio.to_thread(sample_frame, path, offset)
-        verdict = await judge_frame(frame, f"Revisor de montagem. Quadro do trecho {index + 1}/{len(scenes)}. Narração esperada: {scene['narration']}. Material aprovado: {next(c['source_page'] for c in scene['candidates'] if c['id'] == scene['selected'])}. Verifique imagem coerente, sem tela preta, ordem da cena e legenda legível. Informe apenas o que o quadro permite observar; não presuma sincronia de áudio.")
+        verdict = await judge_frame(frame, f"Revisor de montagem. Quadro do trecho {index + 1}/{len(scenes)}. Narração esperada: {scene['narration']}. Material aprovado: {next((c.get('source_page') or c.get('provider') or '' for c in scene['candidates'] if c['id'] == scene['selected']), '')}. Verifique imagem coerente, sem tela preta, ordem da cena e legenda legível. Informe apenas o que o quadro permite observar; não presuma sincronia de áudio.")
         return {"scene": index + 1, **verdict}
     for start in range(0, len(scenes), 3):
         observations.extend(await asyncio.gather(*(review_frame(index, scenes[index]) for index in range(start, min(start + 3, len(scenes))))))

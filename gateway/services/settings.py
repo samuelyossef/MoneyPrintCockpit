@@ -16,6 +16,10 @@ def default_generation_settings() -> dict[str, Any]:
         "video_language": "pt-BR",
         "video_aspect": "9:16",
         "video_source": "pexels",
+        # Cockpit-only (never sent to Turbo): when the mixed sources call the AI, and the cost cap.
+        "ai_mix_rule": "fallback",
+        "ai_mix_ratio": 30,
+        "ai_video_max_scenes": 20,
         "voice_name": "pt-BR-FranciscaNeural",
         "voice_rate": 1.0,
         "voice_volume": 1.0,
@@ -220,17 +224,22 @@ def function_model(function: str, provider: str) -> str:
 
 
 AI_SOURCES = {"ai_images": "image", "ai_video": "video"}
+# Stock first, with the AI function filling the scenes chosen by ai_mix_rule.
+MIXED_SOURCES = {"mixed_images": "image", "mixed_video": "video"}
+# fallback: AI only where the banks bring nothing approved; agent: the text model also picks scenes stock can't show;
+# ratio: a fixed share of scenes. The fallback applies in all three.
+AI_MIX_RULES = ("fallback", "agent", "ratio")
 
 
 def ai_source_ready(source: str) -> bool:
-    """Whether an AI scene source ("ai_images"/"ai_video") has a provider key and a model."""
-    _, _, key, model = function_config(AI_SOURCES[source])
+    """Whether a source that generates scenes (AI or mixed) has a provider key and a model."""
+    _, _, key, model = function_config({**AI_SOURCES, **MIXED_SOURCES}[source])
     return bool(key and model)
 
 
 def ai_source_missing_detail(source: str) -> str:
     return ("Escolha o provedor e o modelo de Imagem em Configurações e configure a chave dele para gerar imagens de IA."
-            if source == "ai_images" else
+            if {**AI_SOURCES, **MIXED_SOURCES}.get(source) == "image" else
             "Escolha o provedor e o modelo de Vídeo em Configurações e configure a chave dele para gerar vídeos de IA.")
 
 

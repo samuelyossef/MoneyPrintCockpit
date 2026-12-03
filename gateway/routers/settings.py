@@ -24,9 +24,10 @@ def generation_defaults(format: Literal["long", "short"] | None = None) -> dict[
         rows = {row["key"]: json.loads(row["value_json"]) for row in db.execute(
             "SELECT key, value_json FROM settings WHERE key IN (?, ?)", ("generation-defaults", m.settings_key(format))
         )}
-    base = rows.get("generation-defaults", m.default_generation_settings())
+    # Saved before a default existed (e.g. ai_mix_rule), a key falls back to today's default.
+    base = {**m.default_generation_settings(), **rows.get("generation-defaults", {})}
     source = base.get("video_source")
-    if source not in {"pexels", "pixabay", "coverr", *m.AI_SOURCES} or (source in m.AI_SOURCES and not m.ai_source_ready(source)):
+    if source not in {"pexels", "pixabay", "coverr", *m.AI_SOURCES, *m.MIXED_SOURCES} or (source not in {"pexels", "pixabay", "coverr"} and not m.ai_source_ready(source)):
         base = {**base, "video_source": "pexels"}
     if not format:
         return base

@@ -589,6 +589,7 @@
   function applyConfigDefaults(body, defaults) {
     const set = (selector, val) => { const el = body.querySelector(selector); if (el && val !== undefined && !el.dataset.dirty) el.value = val; };
     set("#cfgVideoSource", defaults.video_source); set("#cfgDuration", defaults.video_clip_duration); set("#cfgParagraphs", defaults.paragraph_number);
+    set("#cfgAiMixRule", defaults.ai_mix_rule); set("#cfgAiMixRatio", defaults.ai_mix_ratio); set("#cfgAiVideoMax", defaults.ai_video_max_scenes);
     set("#cfgLanguage", defaults.video_language); set("#cfgVoice", defaults.voice_name);
     set("#cfgFontSize", defaults.font_size); set("#cfgTextColor", defaults.text_fore_color); set("#cfgStrokeColor", defaults.stroke_color);
     const subtitle = body.querySelector("#cfgSubtitleEnabled"); if (subtitle && defaults.subtitle_enabled !== undefined) subtitle.checked = defaults.subtitle_enabled;
@@ -686,6 +687,7 @@
         const str = (selector, key) => { const el = body.querySelector(selector); if (el) patch[key] = el.value; };
         const num = (selector, key) => { const el = body.querySelector(selector); if (el && el.value.trim() !== "") patch[key] = integer(el.value, 0); };
         str("#cfgVideoSource", "video_source"); num("#cfgDuration", "video_clip_duration"); num("#cfgParagraphs", "paragraph_number");
+        str("#cfgAiMixRule", "ai_mix_rule"); num("#cfgAiMixRatio", "ai_mix_ratio"); num("#cfgAiVideoMax", "ai_video_max_scenes");
         str("#cfgLanguage", "video_language"); str("#cfgVoice", "voice_name");
         num("#cfgFontSize", "font_size"); str("#cfgTextColor", "text_fore_color"); str("#cfgStrokeColor", "stroke_color");
         const subtitle = body.querySelector("#cfgSubtitleEnabled"); if (subtitle) patch.subtitle_enabled = subtitle.checked;
@@ -765,13 +767,13 @@
     localStorage.setItem(key, JSON.stringify({ ...draft, channel_ids: oldChannels[0] === channelId ? oldChannels : [channelId] }));
   }
   const DRAFT_TEXT_SELECTORS = ["#genTopicInput", "#genScriptInput", "#genTermsInput", "#genScriptRequirements", "#genSystemPrompt"];
-  const DRAFT_PARAMETER_SELECTORS = ["#genLanguageSelect", "#genVoiceSelect", "#genVoiceRate", "#genVoiceVolume", "#genParagraphInput", "#genTargetMinutes", "#genDurationInput", "#genVideoCount", "#genConcatMode", "#genTransition", "#genClipSpeed", "#genSubtitleEnabled", "#genSubtitlePosition", "#genStrokeWidth", "#genFontSizeInput", "#genTextColorInput", "#genStrokeColorInput", "#genBgmSelect", "#genBgmVolume", "#genVideoSource"];
+  const DRAFT_PARAMETER_SELECTORS = ["#genLanguageSelect", "#genVoiceSelect", "#genVoiceRate", "#genVoiceVolume", "#genParagraphInput", "#genTargetMinutes", "#genDurationInput", "#genVideoCount", "#genConcatMode", "#genTransition", "#genClipSpeed", "#genSubtitleEnabled", "#genSubtitlePosition", "#genStrokeWidth", "#genFontSizeInput", "#genTextColorInput", "#genStrokeColorInput", "#genBgmSelect", "#genBgmVolume", "#genVideoSource", "#genAiMixRule"];
   const GENERATOR_SETTING_FIELDS = {
     "#genLanguageSelect": "video_language", "#genVoiceSelect": "voice_name", "#genVoiceRate": "voice_rate", "#genVoiceVolume": "voice_volume",
     "#genParagraphInput": "paragraph_number", "#genTargetMinutes": "target_minutes", "#genDurationInput": "video_clip_duration", "#genVideoCount": "video_count",
     "#genConcatMode": "video_concat_mode", "#genTransition": "video_transition_mode", "#genClipSpeed": "video_clip_speed",
     "#genSubtitleEnabled": "subtitle_enabled", "#genSubtitlePosition": "subtitle_position", "#genStrokeWidth": "stroke_width", "#genFontSizeInput": "font_size",
-    "#genTextColorInput": "text_fore_color", "#genStrokeColorInput": "stroke_color", "#genBgmSelect": "bgm_type", "#genBgmVolume": "bgm_volume", "#genVideoSource": "video_source",
+    "#genTextColorInput": "text_fore_color", "#genStrokeColorInput": "stroke_color", "#genBgmSelect": "bgm_type", "#genBgmVolume": "bgm_volume", "#genVideoSource": "video_source", "#genAiMixRule": "ai_mix_rule",
   };
 
   function saveDraft(body, dirtyParams = [], dirtyText = [], metadataOverrides = {}) {
@@ -1331,7 +1333,7 @@
     const stats = c.stats || {};
     return { id: c.id, name: c.name, platform: c.platform === "tiktok" ? "TikTok" : "YouTube", handle: c.handle, status: c.status,
       niche: c.niche, language: c.language, publish_privacy: c.publish_privacy || "private", system_prompt: c.system_prompt || "", visual_guides: c.visual_guides || { short: "", long: "" }, voice_name: c.voice_name, voice_rate: c.voice_rate, voice_volume: c.voice_volume,
-      persona: c.persona || "", visual_style: c.visual_style || "", image_source: c.image_source || "", thumbnail_prompt: c.thumbnail_prompt || "",
+      persona: c.persona || "", visual_style: c.visual_style || "", image_source: c.image_source || "", ai_mix_rule: c.ai_mix_rule || "", thumbnail_prompt: c.thumbnail_prompt || "",
       subtitle_enabled: c.subtitle_enabled, subtitle_position: c.subtitle_position, font_size: c.font_size, text_fore_color: c.text_fore_color,
       stroke_color: c.stroke_color, stroke_width: c.stroke_width, video_defaults: c.video_defaults, followers: stats.followers || 0, videos: stats.videos || 0, views: stats.views || 0, last: "—" };
   }
@@ -1386,11 +1388,11 @@
     if (win && !win.closed) { win.opener = null; win.location.href = url; }
     else window.open(url, "_blank", "noopener");
   }
-  const youtubeConnectUrl = rec => `${API}/channels/youtube/connect?${new URLSearchParams({ niche: rec.niche || "", system_prompt: rec.system_prompt || "", persona: rec.persona || "", visual_style: rec.visual_style || "", image_source: rec.image_source || "", thumbnail_prompt: rec.thumbnail_prompt || "", ...channelProfilePayload(rec), video_defaults: JSON.stringify(rec.video_defaults || {}), visual_guides: JSON.stringify(rec.visual_guides || {}) })}`;
+  const youtubeConnectUrl = rec => `${API}/channels/youtube/connect?${new URLSearchParams({ niche: rec.niche || "", system_prompt: rec.system_prompt || "", persona: rec.persona || "", visual_style: rec.visual_style || "", image_source: rec.image_source || "", ai_mix_rule: rec.ai_mix_rule || "", thumbnail_prompt: rec.thumbnail_prompt || "", ...channelProfilePayload(rec), video_defaults: JSON.stringify(rec.video_defaults || {}), visual_guides: JSON.stringify(rec.visual_guides || {}) })}`;
 
   async function connectChannel(rec, win) {
     if (rec.platform !== "TikTok") { openIn(win, youtubeConnectUrl(rec)); return; }
-    const result = await request("/channels/tiktok/connect", { method: "POST", body: JSON.stringify({ niche: rec.niche || "", system_prompt: rec.system_prompt || "", persona: rec.persona || "", visual_style: rec.visual_style || "", image_source: rec.image_source || "", thumbnail_prompt: rec.thumbnail_prompt || "", video_defaults: rec.video_defaults || {}, visual_guides: rec.visual_guides || {}, ...channelProfilePayload(rec) }) });
+    const result = await request("/channels/tiktok/connect", { method: "POST", body: JSON.stringify({ niche: rec.niche || "", system_prompt: rec.system_prompt || "", persona: rec.persona || "", visual_style: rec.visual_style || "", image_source: rec.image_source || "", ai_mix_rule: rec.ai_mix_rule || "", thumbnail_prompt: rec.thumbnail_prompt || "", video_defaults: rec.video_defaults || {}, visual_guides: rec.visual_guides || {}, ...channelProfilePayload(rec) }) });
     openIn(win, result.access_url);
     await syncChannels();
   }

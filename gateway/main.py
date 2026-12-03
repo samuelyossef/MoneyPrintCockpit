@@ -373,7 +373,8 @@ class ChannelPatch(BaseModel):
     visual_guides: dict[str, str] | None = None
     persona: str | None = Field(default=None, max_length=2000)
     visual_style: str | None = Field(default=None, max_length=1000)
-    image_source: Literal["", "stock", "ai_images", "ai_video"] | None = None
+    image_source: Literal["", "stock", "ai_images", "ai_video", "mixed_images", "mixed_video"] | None = None
+    ai_mix_rule: Literal["", "fallback", "agent", "ratio"] | None = None
     thumbnail_prompt: str | None = Field(default=None, max_length=1000)
 
 
@@ -395,7 +396,8 @@ class ChannelConnect(BaseModel):
     visual_guides: dict[str, str] = Field(default_factory=dict)
     persona: str = Field(default="", max_length=2000)
     visual_style: str = Field(default="", max_length=1000)
-    image_source: Literal["", "stock", "ai_images", "ai_video"] = ""
+    image_source: Literal["", "stock", "ai_images", "ai_video", "mixed_images", "mixed_video"] = ""
+    ai_mix_rule: Literal["", "fallback", "agent", "ratio"] = ""
     thumbnail_prompt: str = Field(default="", max_length=1000)
 
 
@@ -634,6 +636,8 @@ from gateway.services.settings import (  # noqa: F401
     function_model,
     function_config,
     AI_SOURCES,
+    MIXED_SOURCES,
+    AI_MIX_RULES,
     ai_source_ready,
     ai_source_missing_detail,
     nvidia_chat_body,

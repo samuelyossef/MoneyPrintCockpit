@@ -20,7 +20,8 @@ router = APIRouter()
 PLAN_PREFIX = "Plano do vídeo:"
 FORMAT_LABELS = {"short": "Short (vertical)", "long": "vídeo longo (horizontal)"}
 SOURCE_LABELS = {"": "padrão do canal ou das Configurações", "stock": "banco de filmagens (Pexels, Pixabay, Coverr)",
-                 "ai_images": "imagens geradas por IA", "ai_video": "vídeos gerados por IA"}
+                 "ai_images": "imagens geradas por IA", "ai_video": "vídeos gerados por IA",
+                 "mixed_images": "banco de filmagens + imagens de IA", "mixed_video": "banco de filmagens + vídeos de IA"}
 SHORT_SECONDS = {60: 4, 75: 5, 90: 6}  # paragraph_number that gives each Short length
 LONG_MINUTES = {5, 8, 10, 15}
 NO_CHANNEL_WORDS = {"sem canal", "biblioteca", "nenhum", "nenhum canal", "local"}
@@ -38,7 +39,7 @@ def _video_options(format: str, args: dict[str, Any]) -> tuple[dict[str, Any], s
     source = str(args.get("source") or "").strip().lower()
     if source not in SOURCE_LABELS:
         return {"action": "clarify", "message": "As cenas vêm do banco de filmagens, de imagens geradas por IA ou de vídeos gerados por IA?"}
-    if source in m.AI_SOURCES and not m.ai_source_ready(source):
+    if (source in m.AI_SOURCES or source in m.MIXED_SOURCES) and not m.ai_source_ready(source):
         return {"action": "settings_needed", "message": m.ai_source_missing_detail(source)}
     settings: dict[str, Any] = {"video_source": source} if source else {}
     if format == "short":
@@ -159,7 +160,7 @@ async def _assistant_reply(input: Any) -> dict[str, Any]:
         "ou um nome que corresponda exatamente à lista. "
         "Para fazer um vídeo use video_plan (mostrar o plano sem criar nada) ou create_video (colocar o vídeo na fila), "
         "ambos com args.format (short ou long), args.subject e, quando o usuário disser, args.channel (nome do canal ou \"sem canal\"), "
-        "args.source (stock, ai_images ou ai_video), args.seconds (Short: 60, 75 ou 90) e args.minutes (longo: 5, 8, 10 ou 15). "
+        "args.source (stock, ai_images, ai_video, mixed_images ou mixed_video; mixed = banco com IA nas cenas que o banco não cobre), args.seconds (Short: 60, 75 ou 90) e args.minutes (longo: 5, 8, 10 ou 15). "
         "Não pergunte origem nem duração se o usuário não falar delas: o padrão é o do canal e 75 s ou 8 min. "
         "Sem canais conectados, o vídeo vai para a Biblioteca, sem publicar. Se faltar formato ou tema, use clarify. "
         "No modo auto, use create_video assim que tiver formato e tema. No modo plan, use video_plan primeiro "
