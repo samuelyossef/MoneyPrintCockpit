@@ -41,6 +41,9 @@ def settings_key(format: str | None) -> str:
 
 
 def _toml_escape(value: str) -> str:
+    # A newline would end the TOML string and leave config.toml unreadable for Turbo.
+    if re.search(r"[\x00-\x1f\x7f]", value):
+        raise HTTPException(status_code=422, detail="Chaves e nomes não podem ter quebra de linha nem caracteres de controle.")
     return value.replace("\\", "\\\\").replace('"', '\\"')
 
 

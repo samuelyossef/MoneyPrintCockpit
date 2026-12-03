@@ -228,7 +228,8 @@ def _extract_frames(video_path: Path, duration: float, folder: Path) -> list[Pat
 
 
 async def review_job(job_id: str) -> dict[str, Any]:
-    if not m.config_value("nvidia_api_key"):
+    # Only the legacy path (Visão not chosen) is NVIDIA-only; vision_chat checks the chosen provider's key.
+    if not m.config_value("vision_provider") and not m.config_value("nvidia_api_key"):
         raise HTTPException(status_code=409, detail="Configure a chave NVIDIA em Configurações para revisar imagens.")
     with m.database() as db:
         job = m.job_row_or_404(db, job_id)
