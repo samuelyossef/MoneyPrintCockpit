@@ -470,7 +470,8 @@ body.sidebar-open .sb-backdrop, body.inspector-sheet-open .sb-backdrop { opacity
 @media (max-width: 640px) {
   .stats-row { grid-template-columns: 1fr; }
   .plans-grid { grid-template-columns: 1fr; }
-  .bar-search { width: 140px; }
+  .screen-title { flex-shrink: 0; }
+  .bar-search { width: auto; flex: 1 1 0; min-width: 0; }
   .view-hd-title { font-size: 19px; }
   .top-pill { display: none; }
   thead th, tbody td { padding: 9px 10px; }
