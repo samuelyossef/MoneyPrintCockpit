@@ -403,6 +403,39 @@ class GatewayContractTests(unittest.TestCase):
         self.assertTrue(valid["valid"])
         self.assertFalse(invalid["valid"])
 
+    def test_pixabay_and_coverr_outage_is_not_a_rejected_key(self):
+        from unittest.mock import AsyncMock, patch
+        # The UI refuses to save a key marked valid=False, so only auth answers may say that.
+        for provider, status, expected in (("pixabay", 400, False), ("pixabay", 429, None), ("coverr", 503, None), ("coverr", 403, False)):
+            with self.subTest(provider=provider, status=status), patch("httpx.AsyncClient.get", new=AsyncMock(return_value=type("R", (), {"status_code": status})())):
+                result = asyncio.run(self.main.validate_provider_key(self.main.ProviderValidation(provider=provider, api_key="k")))
+                self.assertIs(result["valid"], expected)
+
+    def test_update_providers_refuses_control_characters(self):
+        from fastapi import HTTPException
+        config = self.main.DATA_DIR / "moneyprinter" / "config.toml"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text('pexels_api_keys = []\n', encoding="utf-8")
+        with self.assertRaises(HTTPException) as raised:
+            asyncio.run(self.main.update_providers(self.main.ProviderCredentials(pexels_api_key='abc\nopenai_base_url = "http://x"')))
+        self.assertEqual(raised.exception.status_code, 422)
+        self.assertEqual(config.read_text(encoding="utf-8"), 'pexels_api_keys = []\n')
+
+    def test_provider_readiness_reads_keys_like_the_gateway_uses_them(self):
+        config = self.main.DATA_DIR / "moneyprinter" / "config.toml"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text('# nvidia_api_key = "old"\nmoonshot_api_key=""\nupload_post_api_key = "up-key"\n', encoding="utf-8")
+        readiness = self.main.provider_readiness()
+        self.assertEqual((readiness["nvidia"], readiness["moonshot"], readiness["upload_post"]), (False, False, True))
+
+    def test_visual_review_with_openrouter_vision_needs_no_nvidia_key(self):
+        from fastapi import HTTPException
+        self._openrouter_config('vision_provider = "openrouter"\nvision_model = "acme/eyes"\n')
+        with self.assertRaises(HTTPException) as raised:
+            asyncio.run(self.main.review_job("00000000-0000-0000-0000-000000000000"))
+        # Past the key gate: the missing job answers 404, not "Configure a chave NVIDIA".
+        self.assertEqual(raised.exception.status_code, 404)
+
     def test_update_providers_writes_pixabay_and_coverr_keys(self):
         config_dir = self.main.DATA_DIR / "moneyprinter"
         config_dir.mkdir(parents=True, exist_ok=True)

@@ -9,6 +9,7 @@ from gateway import main
 
 def run() -> None:
     logging.basicConfig(level=logging.INFO)
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines carry Pixabay's ?key= in the URL
     asyncio.run(main.agent_loop())
 
 

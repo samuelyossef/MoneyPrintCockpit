@@ -53,13 +53,13 @@ def provider_readiness() -> dict[str, Any]:
     value = config.read_text(encoding="utf-8") if config.exists() else ""
     model_match = re.search(r'moonshot_model_name\s*=\s*"([^"]*)"', value)
     return {
-        "moonshot": 'moonshot_api_key = ""' not in value and "moonshot_api_key" in value,
-        "nvidia": 'nvidia_api_key = ""' not in value and "nvidia_api_key" in value,
+        "moonshot": bool(m._config_string(value, "moonshot_api_key")),
+        "nvidia": bool(m._config_string(value, "nvidia_api_key")),
         "openrouter": bool(m._config_string(value, "openrouter_api_key")),
         "openrouter_text_model": m._config_string(value, "openrouter_text_model") or m.OPENROUTER_DEFAULT_TEXT_MODEL,
         # Same reading as the curator, so `[""]` is not reported as a configured key.
         **{bank: bool(stock_key(f"{bank}_api_keys")) for bank in ("pexels", "pixabay", "coverr")},
-        "upload_post": 'upload_post_api_key = ""' not in value and "upload_post_api_key" in value,
+        "upload_post": bool(m._config_string(value, "upload_post_api_key")),
         "edge_tts": True,
         "moonshot_model": model_match.group(1) if model_match else "",
         "llm_provider": m._config_string(value, "cockpit_llm_provider") or "moonshot",
@@ -173,13 +173,21 @@ async def validate_provider_key(input: m.ProviderValidation) -> dict[str, Any]:
                 if response.status_code == 429:
                     return {"valid": None, "detail": "Limite de requisições do Pexels atingido. Tente novamente mais tarde."}
                 return {"valid": None, "detail": f"Não foi possível verificar a chave no Pexels (HTTP {response.status_code}). Tente novamente."}
+            if input.provider == "upload_post":
+                return {"valid": None, "detail": "Upload-Post não tem verificação automática — a chave será salva sem checar antes."}
             if input.provider == "pixabay":
                 response = await client.get("https://pixabay.com/api/videos/", params={"key": input.api_key, "q": str(uuid4()), "per_page": 3})
-                return {"valid": response.status_code == 200, "detail": None if response.status_code == 200 else "Chave rejeitada pelo Pixabay."}
-            if input.provider == "coverr":
+                rejected = {400, 401, 403}  # Pixabay answers 400 for a wrong key.
+            else:
                 response = await client.get("https://api.coverr.co/videos", params={"query": str(uuid4())}, headers={"Authorization": f"Bearer {input.api_key}"})
-                return {"valid": response.status_code == 200, "detail": None if response.status_code == 200 else "Chave rejeitada pelo Coverr."}
-            return {"valid": None, "detail": "Upload-Post não tem verificação automática — a chave será salva sem checar antes."}
+                rejected = {401, 403}
+            name = input.provider.capitalize()
+            if response.status_code == 200:
+                return {"valid": True, "detail": None}
+            if response.status_code in rejected:
+                return {"valid": False, "detail": f"Chave rejeitada pelo {name}."}
+            # A rate limit or outage must not mark a good key as rejected: the UI refuses to save rejected keys.
+            return {"valid": None, "detail": f"Não foi possível verificar a chave no {name} (HTTP {response.status_code}). Tente novamente."}
     except httpx.HTTPError as exc:
         return {"valid": None, "detail": f"Não foi possível verificar agora: {exc}"}
 
