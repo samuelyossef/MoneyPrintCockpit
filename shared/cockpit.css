@@ -395,9 +395,12 @@ body.modal-open .modal { transform: none; opacity: 1; }
 
 
 /* ── Criar: a conversa é a coluna principal (design: Main.dc.html) ── */
+/* Conversa e composer ficam numa coluna de leitura centralizada (como o Claude):
+   largura máxima fixa, margens automáticas e encolhem com a janela. */
 .chat-feed {
-  flex: 1 1 auto; box-sizing: border-box; width: 100%; max-width: 820px;
-  padding: 32px clamp(16px, 4vw, 56px); display: flex; flex-direction: column; gap: 20px;
+  flex: 1 1 auto; box-sizing: border-box; width: 100%; max-width: 768px; margin: 0 auto;
+  padding: 32px clamp(16px, 4vw, 24px); display: flex; flex-direction: column; gap: 20px;
+  min-width: 0;
 }
 .chat-bubble {
   align-self: flex-start; max-width: 78%; padding: 11px 16px; border-radius: 20px;
@@ -416,11 +419,11 @@ body.modal-open .modal { transform: none; opacity: 1; }
 }
 .chip:hover { background: var(--accent-tint); color: var(--accent-text); }
 .chat-composer {
-  position: sticky; bottom: 0; padding: 12px clamp(16px, 4vw, 56px) 20px;
+  position: sticky; bottom: 0; box-sizing: border-box; width: 100%; padding: 12px clamp(16px, 4vw, 24px) 20px;
   background: var(--bar-glass); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%);
 }
 .assistant-chat-form {
-  max-width: 760px; display: flex; align-items: center; gap: 8px;
+  box-sizing: border-box; width: 100%; max-width: 768px; margin: 0 auto; display: flex; align-items: center; gap: 8px;
   background: var(--fill); border-radius: 22px; padding: 4px 4px 4px 18px;
 }
 .assistant-chat-form textarea {
