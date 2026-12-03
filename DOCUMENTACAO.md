@@ -216,6 +216,7 @@ O chat responde em linguagem natural com o provedor de linguagem já configurado
 Para pedir um vídeo, diga o tema e se é Short ou vídeo longo. Opcionalmente, diga também:
 - a duração: Short de 60, 75 ou 90 s; longo de 5, 8, 10 ou 15 min. O padrão é 75 s ou 8 min.
 - a origem das cenas: banco de filmagens, imagens ou vídeos gerados por IA, ou banco com imagens ou vídeos de IA. O padrão é o do canal ou das Configurações.
+- com banco e IA, quando a IA entra: só nas cenas que o banco não cobrir, nas cenas que o agente escolher ou numa proporção fixa (a porcentagem vem de Configurações). O padrão é o do canal ou das Configurações.
 - o canal.
 
 Sem canal conectado, ou se você disser "sem canal", o vídeo é feito no canal interno **Biblioteca**. Ele não aparece em Canais e nunca é publicado: o vídeo fica em Produções para assistir e baixar. Depois de criar o vídeo, o chat mostra o andamento a cada 5 s e oferece "Assistir" quando o vídeo fica pronto.

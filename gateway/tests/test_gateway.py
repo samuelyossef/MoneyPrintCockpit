@@ -156,6 +156,26 @@ class GatewayContractTests(unittest.TestCase):
         self.assertEqual(no_video_model["action"], "settings_needed")
         self.assertEqual(len(captured), 2)
 
+    def test_chat_passes_the_ai_rule_only_for_mixed_sources(self):
+        captured = []
+
+        def fake_batch(project_id, request):
+            captured.append(request)
+            return {"batch_id": "b-1", "status": "accepted"}
+        args = {"format": "short", "subject": "Café", "seconds": 60}
+        with patch("gateway.auto_generation.create_auto_batch", new=fake_batch), patch.object(self.main, "ai_source_ready", return_value=True):
+            mixed = self._chat_no_channels({"action": "create_video", "args": {**args, "source": "mixed_images", "ai_rule": "agent"}})
+            stock = self._chat_no_channels({"action": "create_video", "args": {**args, "source": "stock", "ai_rule": "ratio"}})
+            plan = self._chat_no_channels({"action": "video_plan", "args": {**args, "source": "mixed_video", "ai_rule": "ratio"}}, mode="plan")
+            invalid = self._chat_no_channels({"action": "create_video", "args": {**args, "source": "mixed_images", "ai_rule": "always"}})
+        self.assertEqual(captured[0].settings, {"video_source": "mixed_images", "ai_mix_rule": "agent", "paragraph_number": 4})
+        self.assertIn("IA nas cenas que o agente escolher", mixed["message"])
+        self.assertEqual(captured[1].settings, {"video_source": "stock", "paragraph_number": 4})  # no AI in a stock video
+        self.assertEqual(plan["data"]["settings"]["ai_mix_rule"], "ratio")
+        self.assertIn("proporção fixa", plan["message"])
+        self.assertEqual(invalid["action"], "clarify")
+        self.assertEqual(len(captured), 2)
+
     def test_chat_settings_status_tells_the_real_setup_without_keys(self):
         self._write_config('cockpit_llm_provider = "moonshot"\nmoonshot_api_key = ""\nopenrouter_api_key = "sk-or-secret"\nnvidia_api_key = "nv-secret"\n')
         reply = self._chat_no_channels({"action": "settings_status"}, content="o que falta configurar?")

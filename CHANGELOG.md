@@ -4,7 +4,7 @@ Mudanças relevantes do MoneyPrinter Cockpit são registradas aqui por versão. 
 
 ## [Unreleased]
 
-- Origens mistas de cenas: "Banco + imagens de IA" e "Banco + vídeos de IA". Cada cena busca primeiro no banco, e a IA gera as que o banco não cobre. O critério "Quando usar IA" (Configurações, perfil do canal ou Criar) também pode mandar para a IA as cenas que o agente considerar difíceis para um banco ou uma proporção fixa delas. "Máximo de clipes de vídeo de IA por vídeo" limita o gasto com vídeo de IA, e um vídeo só de IA que possa passar desse limite é recusado antes de começar.
+- Origens mistas de cenas: "Banco + imagens de IA" e "Banco + vídeos de IA". Cada cena busca primeiro no banco, e a IA gera as que o banco não cobre. O critério "Quando usar IA" (Configurações, perfil do canal ou pedido no chat do Criar) também pode mandar para a IA as cenas que o agente considerar difíceis para um banco ou uma proporção fixa delas. "Máximo de clipes de vídeo de IA por vídeo" limita o gasto com vídeo de IA, e um vídeo só de IA que possa passar desse limite é recusado antes de começar.
 - Cenas de IA: o pedido usa a busca do agente de palavras-chave, a imagem reprovada ganha uma segunda tentativa com o motivo da reprovação e o vídeo é julgado pelo quadro do meio.
 - Correção: desde a mudança que passou a criar o contexto SSL uma só vez, a curadoria pelos bancos falhava em toda busca com "Não foi possível preparar o vídeo": três funções usavam um nome que não existia no módulo.
 - Correção: a revisão final de um vídeo com cenas de IA terminava em erro porque procurava a página de origem do banco.
