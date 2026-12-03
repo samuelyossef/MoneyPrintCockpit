@@ -250,8 +250,11 @@ body.drawer-open .drawer { transform: translateX(0); }
 .vid-card.is-horiz { grid-column: span 2; }
 
 /* Ajustes de colunas quando a lista é homogênea */
-.vid-grid:has(.vid-card.is-vert):not(:has(.vid-card.is-horiz)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.vid-grid:has(.vid-card.is-horiz):not(:has(.vid-card.is-vert)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* Só no desktop: a especificidade do :has() venceria o ajuste de telas menores abaixo. */
+@media (min-width: 901px) {
+  .vid-grid:has(.vid-card.is-vert):not(:has(.vid-card.is-horiz)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .vid-grid:has(.vid-card.is-horiz):not(:has(.vid-card.is-vert)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 
 /* Badge de formato sobreposto (ex: 9:16 ou 16:9) */
 .vid-fmt { position: absolute; top: 7px; left: 7px; font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 99px; background: rgba(0,0,0,.55); color: #fff; letter-spacing: .02em; z-index: 2; }
@@ -489,6 +492,7 @@ body.modal-open .modal { transform: none; opacity: 1; }
 .bib-filter-chip .n { font-size: 12px; color: var(--text-muted); margin-left: 4px; font-variant-numeric: tabular-nums; }
 .bib-filter-chip.is-on { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 .bib-grid { margin-top: 20px; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 28px 20px; }
+@media (max-width: 640px) { .bib-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; } }
 .bib-grid > .empty { grid-column: 1 / -1; }
 .bib-card { appearance: none; display: flex; flex-direction: column; gap: 10px; padding: 0; border: 0; background: transparent; text-align: left; font: inherit; color: inherit; cursor: pointer; border-radius: 14px; }
 .bib-card:focus-visible { outline: 3px solid var(--accent-text); outline-offset: 4px; }
