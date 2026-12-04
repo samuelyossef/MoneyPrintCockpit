@@ -434,6 +434,20 @@ class AutoGenerationTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             auto_generation.stop_auto_item(batch["batch_id"], item_id)
 
+    def test_stop_rejects_item_already_submitting_to_turbo(self):
+        batch = auto_generation.create_auto_batch("project", self.payload())
+        with main.database() as db:
+            item_id = db.execute("SELECT id FROM generation_batch_items WHERE batch_id=? ORDER BY id LIMIT 1", (batch["batch_id"],)).fetchone()["id"]
+            db.execute(
+                "UPDATE generation_batch_items SET state='processing', lease_owner='worker', submission_started_at=? WHERE id=?",
+                (main.now(), item_id),
+            )
+        with self.assertRaises(HTTPException):
+            auto_generation.stop_auto_item(batch["batch_id"], item_id)
+        with main.database() as db:
+            row = db.execute("SELECT state, lease_owner FROM generation_batch_items WHERE id=?", (item_id,)).fetchone()
+        self.assertEqual((row["state"], row["lease_owner"]), ("processing", "worker"))
+
     def test_delete_requires_a_blocked_item(self):
         batch = auto_generation.create_auto_batch("project", self.payload())
         with main.database() as db:
