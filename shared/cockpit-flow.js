@@ -30,7 +30,7 @@ window.CockpitFlow = (function () {
   function bibliotecaItems() {
     const pending = (D.PENDING_JOBS || []).map(j => ({
       kind: "job", id: j.id, title: j.subject || "Vídeo sem tema",
-      status: j.state === "failed" || j.state === "interrupted" ? "Pausado" : "Em produção",
+      status: ["failed", "interrupted", "paused", "reconciliation_required"].includes(j.state) ? "Pausado" : "Em produção",
       meta: `${j.format === "long" ? "Vídeo longo" : "Short"}${j.error ? " · " + j.error : ""}`,
       format: j.format, raw: j,
     }));
@@ -69,9 +69,9 @@ window.CockpitFlow = (function () {
         <div class="insp-head"><h2>${esc(item.title)}</h2><p>${esc(item.status)} · ${esc(item.format === "long" ? "Vídeo longo" : "Short")}</p></div>
         ${j.error ? `<div class="insp-group criar-job-tip"><span>${esc(j.error)}</span></div>` : ""}
         <div class="insp-actions">
-          <button class="btn primary" type="button" data-open-job="${esc(j.id)}">Abrir</button>
+          ${j.isBatchItem ? "" : `<button class="btn primary" type="button" data-open-job="${esc(j.id)}">Abrir</button>
           ${j.state === "queued" || j.state === "running" ? `<button class="btn" type="button" data-stop-job="${esc(j.id)}">Parar</button>` : ""}
-          ${j.state === "failed" || j.state === "interrupted" ? `<button class="btn" type="button" data-retry-job="${esc(j.id)}">Repetir</button><button class="btn is-danger" type="button" data-delete-job="${esc(j.id)}">Excluir</button>` : ""}
+          ${j.state === "failed" || j.state === "interrupted" ? `<button class="btn" type="button" data-retry-job="${esc(j.id)}">Repetir</button><button class="btn is-danger" type="button" data-delete-job="${esc(j.id)}">Excluir</button>` : ""}`}
         </div>`;
     }
     const v = item.raw;

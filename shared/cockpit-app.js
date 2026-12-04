@@ -675,7 +675,8 @@
     if (!box) return;
     const jobs = D.PENDING_JOBS || [];
     if (!jobs.length) { box.innerHTML = `<div class="insp-empty">Nada em andamento agora. Peça um vídeo na conversa e ele aparece aqui.</div>`; return; }
-    const details = await Promise.all(jobs.map(j => window.MoneyPrinterRuntime.request(`/jobs/${encodeURIComponent(j.id)}`).catch(() => j)));
+    // A batch item without a job_id yet (roteiro/revisão/termos/cenas) has no /jobs/{id} to fetch.
+    const details = await Promise.all(jobs.map(j => j.isBatchItem ? j : window.MoneyPrinterRuntime.request(`/jobs/${encodeURIComponent(j.id)}`).catch(() => j)));
     if (!document.body.contains(box)) return;
     const channelName = job => { const id = (job.publications || []).find(p => p.channel_id)?.channel_id || job.channel_id || job.channelId; return (D.CHANNELS.find(c => c.id === id) || {}).name || "Biblioteca"; };
     box.innerHTML = details.map(job => {
@@ -690,7 +691,7 @@
             </div>
           </div>
           <div class="criar-job-progress" role="progressbar" aria-label="Andamento" aria-valuenow="${Math.round(info.pct)}" aria-valuemin="0" aria-valuemax="100"><div style="width:${info.pct}%"></div></div>
-          <button class="btn sm" type="button" data-open-job="${safe(job.id)}">Abrir</button>
+          ${job.isBatchItem ? "" : `<button class="btn sm" type="button" data-open-job="${safe(job.id)}">Abrir</button>`}
         </div>
         <ol class="criar-job-steps" aria-label="Etapas">${CRIAR_STEP_LABELS.map((label, i) => `<li class="is-${info.steps[i]}">${CRIAR_STEP_ICON[info.steps[i]]}${label}</li>`).join("")}</ol>
         ${info.steps.includes("error") ? `<div class="insp-group criar-job-tip"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#FF9F0A"/><path d="M12 7v6M12 16.5v.5" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/></svg><span>${safe(job.error || "Precisa de atenção.")}</span></div>` : ""}`;
