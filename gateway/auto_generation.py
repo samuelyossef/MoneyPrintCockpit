@@ -344,12 +344,18 @@ def retry_auto_item(batch_id: str, item_id: str) -> dict[str, str]:
 def stop_auto_item(batch_id: str, item_id: str) -> dict[str, str]:
     """Stop a channel still being prepared (no Turbo job yet). The worker notices on its
     next _save() call, since that UPDATE only matches state='processing'; clearing
-    lease_owner here also stops process_next_item's own failure handler from reviving it."""
+    lease_owner here also stops process_next_item's own failure handler from reviving it.
+    Excludes submission_started_at rows: once Turbo submission is underway, stopping here
+    could orphan the job being created (clearing lease_owner makes the submitter's own
+    follow-up update, matched by lease_owner, silently no-op) and a later retry could submit
+    a duplicate render; _recover_expired already handles that window safely once the lease
+    times out, routing to 'submitted' or 'reconciliation_required' as appropriate."""
     m = main_module()
     with m.database() as db:
         cursor = db.execute(
             "UPDATE generation_batch_items SET state='failed', stage='stopped', error='Parado pelo usuário.', "
-            "lease_owner=NULL, lease_until=NULL, updated_at=? WHERE id=? AND batch_id=? AND state IN ('queued', 'processing')",
+            "lease_owner=NULL, lease_until=NULL, updated_at=? WHERE id=? AND batch_id=? "
+            "AND state IN ('queued', 'processing') AND submission_started_at IS NULL",
             (m.now(), item_id, batch_id),
         )
         if cursor.rowcount != 1:
