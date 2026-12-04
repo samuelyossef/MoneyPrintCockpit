@@ -101,6 +101,67 @@ class GatewayContractTests(unittest.TestCase):
         self.assertEqual(confirmed["action"], "create_video")
         self.assertEqual(self._batches(), 1)
 
+    def _send_in_conversation(self, conversation_id, content, decision, fake_llm=None):
+        async def default_llm(*_args, **_kwargs):
+            return json.dumps(decision)
+        with patch.object(self.main, "llm_chat", new=fake_llm or default_llm):
+            return asyncio.run(self.main.assistant_chat(self.main.AssistantChatInput(
+                messages=[{"role": "user", "content": content}], conversation_id=conversation_id)))
+
+    def test_chat_history_can_be_reopened_renamed_archived_and_deleted(self):
+        from uuid import uuid4
+        from fastapi import HTTPException
+        conversation_id = uuid4()
+        self._send_in_conversation(conversation_id, "  Quais   trabalhos estão em andamento? ", {"action": "reply", "message": "Nenhum agora."})
+        self._send_in_conversation(conversation_id, "e canais?", {"action": "reply", "message": "Nenhum canal."})
+        listed = self.main.list_conversations()
+        self.assertEqual([item["title"] for item in listed], ["Quais trabalhos estão em andamento?"])
+        opened = self.main.get_conversation(conversation_id)
+        self.assertEqual([(item["role"], item["content"]) for item in opened["messages"]], [
+            ("user", "  Quais   trabalhos estão em andamento? "), ("assistant", "Nenhum agora."),
+            ("user", "e canais?"), ("assistant", "Nenhum canal."),
+        ])
+        self.assertEqual(opened["messages"][1]["action"], "reply")
+
+        renamed = self.main.patch_conversation(conversation_id, self.main.ConversationPatch(title="  Andamento  "))
+        self.assertEqual(renamed["title"], "Andamento")
+        with self.assertRaises(ValueError):
+            self.main.ConversationPatch(title="   ")
+        self.main.patch_conversation(conversation_id, self.main.ConversationPatch(archived=True))
+        self.assertEqual(self.main.list_conversations(), [])
+        self.assertEqual([item["id"] for item in self.main.list_conversations(archived=True)], [str(conversation_id)])
+        # Writing in an archived conversation brings it back to the list.
+        self._send_in_conversation(conversation_id, "mais uma", {"action": "reply", "message": "Ok."})
+        self.assertEqual([item["title"] for item in self.main.list_conversations()], ["Andamento"])
+
+        self.main.delete_conversation(conversation_id)
+        with self.main.database() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM chat_messages").fetchone()[0], 0)
+        for call in (lambda: self.main.get_conversation(conversation_id), lambda: self.main.delete_conversation(conversation_id),
+                     lambda: self.main.patch_conversation(conversation_id, self.main.ConversationPatch(archived=False))):
+            with self.assertRaises(HTTPException) as missing:
+                call()
+            self.assertEqual(missing.exception.status_code, 404)
+
+    def test_chat_reply_is_not_saved_to_a_conversation_deleted_meanwhile(self):
+        from uuid import uuid4
+        conversation_id = uuid4()
+
+        async def deleting_llm(*_args, **_kwargs):
+            self.main.delete_conversation(conversation_id)
+            return json.dumps({"action": "reply", "message": "Tarde demais."})
+
+        reply = self._send_in_conversation(conversation_id, "oi", None, fake_llm=deleting_llm)
+        self.assertEqual(reply["message"], "Tarde demais.")
+        self.assertEqual(self.main.list_conversations(), [])
+        with self.main.database() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM chat_messages").fetchone()[0], 0)
+
+    def test_chat_without_a_conversation_saves_nothing(self):
+        self._chat_no_channels({"action": "reply", "message": "Oi."})
+        with self.main.database() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM chat_conversations").fetchone()[0], 0)
+
     def _write_config(self, text):
         config_dir = self.main.DATA_DIR / "moneyprinter"
         config_dir.mkdir(parents=True, exist_ok=True)

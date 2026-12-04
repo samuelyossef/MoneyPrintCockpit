@@ -127,14 +127,90 @@ def _settings_status_message() -> str:
             + (f"\nPara usar {' e '.join(missing)}, escolha o provedor e o modelo da função em Configurações." if missing else ""))
 
 
+def _save_message(conversation_id: str, role: str, content: str, meta: dict[str, Any]) -> None:
+    timestamp = m.now()
+    with m.database() as db:
+        if role == "user":
+            # A message starts the conversation, or brings an archived one back to the list.
+            title = " ".join(content.split())
+            db.execute("INSERT OR IGNORE INTO chat_conversations(id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                       (conversation_id, title[:60] + ("…" if len(title) > 60 else ""), timestamp, timestamp))
+            db.execute("UPDATE chat_conversations SET archived_at=NULL WHERE id=?", (conversation_id,))
+        elif not db.execute("SELECT 1 FROM chat_conversations WHERE id=?", (conversation_id,)).fetchone():
+            return  # deleted while the reply was being written
+        db.execute("INSERT INTO chat_messages(conversation_id, role, content, meta_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                   (conversation_id, role, content, json.dumps(meta, ensure_ascii=False), timestamp))
+        db.execute("UPDATE chat_conversations SET updated_at=? WHERE id=?", (timestamp, conversation_id))
+
+
 @router.post("/api/assistant/chat")
 async def assistant_chat(input: m.AssistantChatInput) -> dict[str, Any]:
-    result = await _assistant_reply(input)
+    conversation_id = str(input.conversation_id) if input.conversation_id else None
+    if conversation_id and input.messages[-1].role == "user":
+        _save_message(conversation_id, "user", input.messages[-1].content, {})
+    try:
+        result = await _assistant_reply(input)
+    except HTTPException as exc:
+        if conversation_id:  # the chat shows the same text, so a reopened conversation matches
+            _save_message(conversation_id, "assistant", f"Não consegui concluir: {exc.detail}", {"error": True})
+        raise
     chosen, used = m.text_provider_status()
     if chosen != used:
         result["notice"] = (f"Usando {m.PROVIDER_NAMES.get(used, used)} para o Texto, porque "
                             f"{m.PROVIDER_NAMES.get(chosen, chosen)} está escolhido mas não tem chave. Ajuste em Configurações.")
+    if conversation_id:
+        meta = {"action": result.get("action"), "notice": result.get("notice", "")}
+        if result.get("action") == "create_video":
+            meta["batch_id"] = (result.get("data") or {}).get("batch_id")
+        _save_message(conversation_id, "assistant", result["message"], meta)
     return result
+
+
+def _conversation_or_404(db: Any, conversation_id: UUID) -> dict[str, Any]:
+    row = db.execute("SELECT id, title, created_at, updated_at, archived_at FROM chat_conversations WHERE id=?",
+                     (str(conversation_id),)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Conversa não encontrada.")
+    return dict(row)
+
+
+@router.get("/api/assistant/conversations")
+def list_conversations(archived: bool = False) -> list[dict[str, Any]]:
+    with m.database() as db:
+        return [dict(row) for row in db.execute(
+            "SELECT id, title, created_at, updated_at, archived_at FROM chat_conversations "
+            "WHERE (archived_at IS NOT NULL) = ? ORDER BY updated_at DESC LIMIT 200", (archived,))]
+
+
+@router.get("/api/assistant/conversations/{conversation_id}")
+def get_conversation(conversation_id: UUID) -> dict[str, Any]:
+    with m.database() as db:
+        conversation = _conversation_or_404(db, conversation_id)
+        conversation["messages"] = [
+            {"role": row["role"], "content": row["content"], **json.loads(row["meta_json"])}
+            for row in db.execute("SELECT role, content, meta_json FROM chat_messages WHERE conversation_id=? ORDER BY id",
+                                  (str(conversation_id),))
+        ]
+    return conversation
+
+
+@router.patch("/api/assistant/conversations/{conversation_id}")
+def patch_conversation(conversation_id: UUID, input: m.ConversationPatch) -> dict[str, Any]:
+    with m.database() as db:
+        _conversation_or_404(db, conversation_id)
+        if input.title is not None:
+            db.execute("UPDATE chat_conversations SET title=? WHERE id=?", (input.title.strip(), str(conversation_id)))
+        if input.archived is not None:
+            db.execute("UPDATE chat_conversations SET archived_at=? WHERE id=?",
+                       (m.now() if input.archived else None, str(conversation_id)))
+        return _conversation_or_404(db, conversation_id)
+
+
+@router.delete("/api/assistant/conversations/{conversation_id}", status_code=204, response_model=None)
+def delete_conversation(conversation_id: UUID) -> None:
+    with m.database() as db:
+        _conversation_or_404(db, conversation_id)
+        db.execute("DELETE FROM chat_conversations WHERE id=?", (str(conversation_id),))
 
 
 async def _assistant_reply(input: Any) -> dict[str, Any]:

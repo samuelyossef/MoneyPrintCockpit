@@ -440,6 +440,22 @@ body.modal-open .modal { transform: none; opacity: 1; }
 .assistant-chat-form .btn.is-busy { opacity: .6; cursor: progress; }
 .assistant-chat-form .btn svg { width: 16px; height: 16px; }
 
+/* Histórico de conversas: painel aberto pelo botão da barra do Criar */
+.chat-history-anchor { position: relative; display: inline-flex; }
+.chat-history-pop { top: 46px; width: min(360px, calc(100vw - 24px)); }
+.chat-history-list { max-height: min(60vh, 420px); overflow-y: auto; }
+.chat-history-row { display: flex; align-items: center; gap: 2px; }
+.chat-history-row .pop-item { flex: 1 1 auto; min-width: 0; }
+.chat-history-row .pop-item[aria-current] { background: var(--hover); }
+.chat-history-row .tb { width: 32px; height: 32px; }
+.chat-history-row .tb svg { width: 16px; height: 16px; }
+.chat-history-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.chat-history-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.chat-history-note { padding: 8px 9px; font-size: 13px; color: var(--muted); }
+/* Narrow screens: span the bar instead of hanging off the button, which sits mid-bar. */
+@media (max-width: 640px) { .pop.chat-history-pop { position: fixed; top: 50px; left: 12px; right: 12px; width: auto; } }
+.chat-history-toggle { color: var(--accent-text); border-top: 1px solid var(--border); border-radius: 0 0 6px 6px; margin-top: 4px; }
+
 .plan-card { border-radius: 14px; background: var(--bg); padding: 16px; display: flex; flex-direction: column; gap: 12px; color: var(--text); }
 .plan-card-hd { display: flex; align-items: center; gap: 12px; padding: 0 4px; }
 .plan-card-hd h2 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -.015em; }
