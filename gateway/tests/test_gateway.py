@@ -731,6 +731,15 @@ class GatewayContractTests(unittest.TestCase):
                     asyncio.run(visuals.generate_video("waves", 4, "9:16"))
             self.assertEqual(failed.exception.status_code, code, state)
 
+    def test_extract_frames_stops_after_first_ffmpeg_timeout(self):
+        import subprocess
+        from unittest.mock import patch
+        from gateway.services import visuals
+        with patch.object(visuals, "run_ffmpeg", side_effect=subprocess.TimeoutExpired(cmd="ffmpeg", timeout=60)) as run:
+            frames = visuals._extract_frames(self.main.DATA_DIR / "video.mp4", 10.0, self.main.DATA_DIR)
+        self.assertEqual(frames, [])
+        run.assert_called_once()
+
     def test_functions_reject_models_their_catalog_does_not_list(self):
         from fastapi import HTTPException
         self._openrouter_config()
@@ -1880,6 +1889,17 @@ class GatewayContractTests(unittest.TestCase):
             result = self.main.reference_structure(path)
         self.assertEqual(result["pace"], "rápido")
         self.assertIn("Não copie", result["brief"])
+
+    def test_reference_structure_reports_ffmpeg_timeout_as_upstream_failure(self):
+        import subprocess
+        from unittest.mock import patch
+        path = self.main.DATA_DIR / "clip.mp4"
+        path.write_bytes(b"mp4")
+        with patch("gateway.visual_specialists.probe", return_value={"duration": 30, "width": 1080, "height": 1920, "audio": True}), \
+             patch("subprocess.run", side_effect=subprocess.TimeoutExpired(cmd="ffmpeg", timeout=120)):
+            with self.assertRaises(self.main.HTTPException) as ctx:
+                self.main.reference_structure(path)
+        self.assertEqual(ctx.exception.status_code, 502)
 
     def test_long_video_can_queue_derived_shorts(self):
         from unittest.mock import patch

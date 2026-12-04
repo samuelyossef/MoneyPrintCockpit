@@ -392,7 +392,7 @@ async def derive_shorts(job_id: str) -> dict[str, Any]:
         source = Path(temporary.name) / "source.mp4"
         await m.download_turbo_file(artifact["remote_path"], source)
     try:
-        from gateway.visual_specialists import probe
+        from gateway.visual_specialists import probe, run_ffmpeg
         duration = float(probe(source).get("duration") or 0)
     except Exception as exc:
         if temporary:
@@ -418,15 +418,15 @@ async def derive_shorts(job_id: str) -> dict[str, Any]:
             target = root / short_id / "clip.mp4"
             target.parent.mkdir(parents=True, exist_ok=True)
             try:
-                render = subprocess.run(
+                render = run_ffmpeg(
                     ["ffmpeg", "-y", "-ss", f"{start:.2f}", "-i", str(source), "-t", f"{length:.2f}",
                      "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
                      "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", str(target)],
-                    capture_output=True, timeout=600, check=False,
+                    timeout=600, check=False,
                 )
-            except subprocess.SubprocessError as exc:
-                raise HTTPException(status_code=502, detail=f"Não foi possível cortar o Short {index}.") from exc
-            if render.returncode or not target.is_file() or target.stat().st_size == 0:
+            except subprocess.SubprocessError:
+                render = None
+            if render is None or render.returncode or not target.is_file() or target.stat().st_size == 0:
                 raise HTTPException(status_code=502, detail=f"Não foi possível cortar o Short {index}.")
             timestamp = m.now()
             with m.database() as db:

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -43,6 +44,11 @@ class VisualSpecialistsTests(unittest.TestCase):
         import subprocess
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=green:s=720x1280:d=0.1", "-frames:v", "1", str(path)], capture_output=True, check=True)
         self.assertGreater(len(specialists.sample_frame(path)), 1000)
+
+    def test_run_ffmpeg_reports_missing_binary_as_subprocess_error(self):
+        with patch("subprocess.run", side_effect=FileNotFoundError("no such file: ffmpeg")):
+            with self.assertRaises(subprocess.SubprocessError):
+                specialists.run_ffmpeg(["ffmpeg", "-version"], timeout=5)
 
     def test_probe_needs_only_ffmpeg(self):
         import shutil

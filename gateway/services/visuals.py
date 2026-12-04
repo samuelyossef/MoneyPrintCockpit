@@ -5,6 +5,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import logging
 import math
 import subprocess
 import tempfile
@@ -16,8 +17,10 @@ import httpx
 from fastapi import HTTPException
 
 from gateway import main as m
+from gateway.visual_specialists import run_ffmpeg
 
 REVIEW_FRAMES = 5
+logger = logging.getLogger("cockpit.visuals")
 PROVIDER_LABELS = {"nvidia": "NVIDIA", "openrouter": "OpenRouter", "moonshot": "Moonshot/Kimi"}
 VIDEO_POLL_SECONDS = 10
 VIDEO_TIMEOUT_SECONDS = 600
@@ -219,12 +222,15 @@ def _extract_frames(video_path: Path, duration: float, folder: Path) -> list[Pat
         frame = folder / f"frame-{index}.jpg"
         timestamp = duration * (index + 1) / (REVIEW_FRAMES + 1)
         try:
-            result = subprocess.run(
+            result = run_ffmpeg(
                 ["ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", f"{timestamp:.2f}", "-i", str(video_path), "-frames:v", "1", "-vf", "scale=512:-2", "-y", str(frame)],
-                capture_output=True, timeout=60, check=False,
+                timeout=60, check=False,
             )
-        except subprocess.SubprocessError:
-            continue
+        except subprocess.SubprocessError as exc:
+            # A timeout/missing-binary means ffmpeg itself is broken for this run, not just this
+            # timestamp: stop instead of paying the same timeout again for every remaining frame.
+            logger.warning("ffmpeg falhou ao extrair quadro %d de %s: %s", index, video_path, exc)
+            break
         if result.returncode == 0 and frame.is_file() and frame.stat().st_size:
             frames.append(frame)
     return frames
