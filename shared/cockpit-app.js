@@ -351,6 +351,18 @@
       window.MoneyPrinterRuntime.deleteJob(deleteJobBtn.dataset.deleteJob).then(() => { showToast("Job excluído"); renderView(); }).catch(error => showToast(error.message));
       return;
     }
+    const stopBatchItemBtn = t.closest("[data-stop-batch-item]");
+    if (stopBatchItemBtn) {
+      if (!confirm("Parar esta geração? O vídeo em andamento será perdido.")) return;
+      window.MoneyPrinterRuntime.stopBatchItem(stopBatchItemBtn.dataset.batchId, stopBatchItemBtn.dataset.stopBatchItem).then(() => { showToast("Geração interrompida."); renderView(); }).catch(error => showToast(error.message));
+      return;
+    }
+    const deleteBatchItemBtn = t.closest("[data-delete-batch-item]");
+    if (deleteBatchItemBtn) {
+      if (!confirm("Excluir este vídeo? Essa ação não pode ser desfeita.")) return;
+      window.MoneyPrinterRuntime.deleteBatchItem(deleteBatchItemBtn.dataset.batchId, deleteBatchItemBtn.dataset.deleteBatchItem).then(() => { showToast("Vídeo excluído"); renderView(); }).catch(error => showToast(error.message));
+      return;
+    }
     const sistemaTabBtn = t.closest("[data-sistema-tab]");
     if (sistemaTabBtn) {
       S.sistemaTab = sistemaTabBtn.dataset.sistemaTab; save();

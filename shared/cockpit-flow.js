@@ -69,7 +69,10 @@ window.CockpitFlow = (function () {
         <div class="insp-head"><h2>${esc(item.title)}</h2><p>${esc(item.status)} · ${esc(item.format === "long" ? "Vídeo longo" : "Short")}</p></div>
         ${j.error ? `<div class="insp-group criar-job-tip"><span>${esc(j.error)}</span></div>` : ""}
         <div class="insp-actions">
-          ${j.isBatchItem ? "" : `<button class="btn primary" type="button" data-open-job="${esc(j.id)}">Abrir</button>
+          ${j.isBatchItem
+            ? `${j.state === "queued" || j.state === "processing" ? `<button class="btn" type="button" data-stop-batch-item="${esc(j.id)}" data-batch-id="${esc(j.batchId)}">Parar</button>` : ""}
+          ${["failed", "paused", "reconciliation_required"].includes(j.state) ? `<button class="btn is-danger" type="button" data-delete-batch-item="${esc(j.id)}" data-batch-id="${esc(j.batchId)}">Excluir</button>` : ""}`
+            : `<button class="btn primary" type="button" data-open-job="${esc(j.id)}">Abrir</button>
           ${j.state === "queued" || j.state === "running" ? `<button class="btn" type="button" data-stop-job="${esc(j.id)}">Parar</button>` : ""}
           ${j.state === "failed" || j.state === "interrupted" ? `<button class="btn" type="button" data-retry-job="${esc(j.id)}">Repetir</button><button class="btn is-danger" type="button" data-delete-job="${esc(j.id)}">Excluir</button>` : ""}`}
         </div>`;

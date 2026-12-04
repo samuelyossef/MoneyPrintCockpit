@@ -419,6 +419,34 @@ class AutoGenerationTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             auto_generation.retry_auto_item(batch["batch_id"], items[1]["id"])
 
+    def test_stop_blocks_the_worker_from_reviving_the_item(self):
+        batch = auto_generation.create_auto_batch("project", self.payload())
+        with main.database() as db:
+            item_id = db.execute("SELECT id FROM generation_batch_items WHERE batch_id=? ORDER BY id LIMIT 1", (batch["batch_id"],)).fetchone()["id"]
+            db.execute("UPDATE generation_batch_items SET state='processing', lease_owner='worker' WHERE id=?", (item_id,))
+        self.assertEqual(auto_generation.stop_auto_item(batch["batch_id"], item_id), {"status": "failed"})
+        with main.database() as db:
+            row = db.execute("SELECT state, lease_owner FROM generation_batch_items WHERE id=?", (item_id,)).fetchone()
+        self.assertEqual((row["state"], row["lease_owner"]), ("failed", None))
+        # The worker's own failure handler matches by lease_owner, now cleared, so it can't overwrite the stop.
+        with self.assertRaises(RuntimeError):
+            auto_generation._save(item_id, "worker", "topic")
+        with self.assertRaises(HTTPException):
+            auto_generation.stop_auto_item(batch["batch_id"], item_id)
+
+    def test_delete_requires_a_blocked_item(self):
+        batch = auto_generation.create_auto_batch("project", self.payload())
+        with main.database() as db:
+            item_id = db.execute("SELECT id FROM generation_batch_items WHERE batch_id=? ORDER BY id LIMIT 1", (batch["batch_id"],)).fetchone()["id"]
+        with self.assertRaises(HTTPException):
+            auto_generation.delete_auto_item(batch["batch_id"], item_id)
+        with main.database() as db:
+            db.execute("UPDATE generation_batch_items SET state='failed' WHERE id=?", (item_id,))
+        self.assertEqual(auto_generation.delete_auto_item(batch["batch_id"], item_id), {"status": "deleted"})
+        with main.database() as db:
+            state = db.execute("SELECT state FROM generation_batch_items WHERE id=?", (item_id,)).fetchone()["state"]
+        self.assertEqual(state, "deleted")
+
     def test_quality_error_retries_review_without_new_render(self):
         batch = auto_generation.create_auto_batch("project", self.payload(channel_ids=["yt"]))
         with main.database() as db:
