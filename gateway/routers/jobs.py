@@ -265,6 +265,8 @@ async def artifact_proxy(job_id: str, artifact_id: str, mode: Literal["stream", 
             return m.local_video_response(local_copy, artifact, mode)
         raise HTTPException(status_code=502, detail="O Turbo não encontrou o artefato")
     pass_headers = {key: value for key, value in response.headers.items() if key.lower() in {"content-length", "content-range", "accept-ranges", "content-type"}}
+    # Chrome fails a disk-cache write for a proxied Range response with ERR_CACHE_OPERATION_NOT_SUPPORTED; skip caching it.
+    pass_headers["Cache-Control"] = "no-store"
     if mode == "download":
         pass_headers["Content-Disposition"] = f'attachment; filename="{artifact["filename"].replace(chr(34), "")}"'
     async def iterator() -> AsyncIterator[bytes]:
