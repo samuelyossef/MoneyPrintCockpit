@@ -1828,7 +1828,7 @@
       id: data.id, title: data.title,
       messages: data.messages.map(item => item.role === "user" ? { role: "user", content: item.content } : {
         role: "assistant", content: item.content, notice: item.notice || "", batchId: item.batch_id || null,
-        actions: item.error ? errorActions(item.content) : chatActions(item.action),
+        actions: item.error ? errorActions(item.content) : chatActions(item.action), choices: item.choices || [],
       }),
     };
     window.CK.__go("criar"); // redraws Criar with this conversation and the sidebar with it selected
@@ -1886,6 +1886,9 @@
             ((item.actions || []).length ? '<div class="chat-chips">' + item.actions.map(action => action.href
               ? '<a class="chip" href="' + esc(action.href) + '" target="_blank" rel="noopener">' + esc(action.label) + "</a>"
               : '<button class="chip" type="button" data-goto="' + esc(action.view) + '">' + esc(action.label) + "</button>").join("") + "</div>" : "") +
+            // Channel options only under the newest answer, where the question is still open.
+            (index === last && (item.choices || []).length ? '<div class="chat-chips" role="group" aria-label="Escolha o canal">' +
+              item.choices.map(label => '<button type="button" class="chip" data-chat-choice>' + esc(label) + "</button>").join("") + "</div>" : "") +
             "</div>";
           // Quick replies only under the newest plan, where they still apply.
           return index === last && plan ? turn.replace(/<\/div>$/, chatChips(PLAN_CHIPS) + "</div>") : turn;
@@ -1918,7 +1921,7 @@
           body: JSON.stringify({ messages: chat.messages.slice(-16).map(({ role, content }) => ({ role, content })), channel_id: null, mode: "plan", conversation_id: chat.id }),
         });
         const batchId = result.action === "create_video" && result.data ? result.data.batch_id : null;
-        const message = addMessage(chat, "assistant", result.message || "Não recebi uma resposta.", { actions: chatActions(result.action), notice: result.notice || "", batchId });
+        const message = addMessage(chat, "assistant", result.message || "Não recebi uma resposta.", { actions: chatActions(result.action), notice: result.notice || "", batchId, choices: result.choices || [] });
         if (batchId && chat.id === assistantChat.id) followBatch(assistantChat, message, batchId);
       } catch (error) {
         addMessage(chat, "assistant", "Não consegui concluir: " + error.message, { actions: errorActions(error.message) });
@@ -1938,6 +1941,8 @@
     root.addEventListener("click", event => {
       const suggestion = event.target.closest("[data-chat-suggestion]");
       if (suggestion) { input.value = suggestion.textContent.trim(); input.focus(); return; }
+      const choice = event.target.closest("[data-chat-choice]");
+      if (choice) { input.value = choice.textContent.trim(); send(); return; }
       if (event.target.closest("#" + id + "NewChat")) { startNewChat(); input.focus(); return; }
       if (event.target.closest("[data-plan-create]")) { input.value = "pode fazer"; send(); return; }
       if (event.target.closest("[data-plan-adjust]")) { input.value = ""; input.focus(); return; }

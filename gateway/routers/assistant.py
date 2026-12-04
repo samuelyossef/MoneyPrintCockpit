@@ -66,6 +66,11 @@ def _video_options(format: str, args: dict[str, Any]) -> tuple[dict[str, Any], s
     return settings, label, duration
 
 
+def _channel_choices(channels: list[dict[str, Any]]) -> list[str]:
+    """Quick replies for "which channel?": the connected channels, plus the Library."""
+    return [str(item["name"]) for item in channels if item.get("status") == "connected" and item.get("name")] + ["Sem canal"]
+
+
 async def _video_action(action: str, input: Any, channel: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
     format = str(args.get("format") or "").strip().lower()
     subject = str(args.get("subject") or "").strip()[:500]
@@ -159,7 +164,7 @@ async def assistant_chat(input: m.AssistantChatInput) -> dict[str, Any]:
         result["notice"] = (f"Usando {m.PROVIDER_NAMES.get(used, used)} para o Texto, porque "
                             f"{m.PROVIDER_NAMES.get(chosen, chosen)} está escolhido mas não tem chave. Ajuste em Configurações.")
     if conversation_id:
-        meta = {"action": result.get("action"), "notice": result.get("notice", "")}
+        meta = {"action": result.get("action"), "notice": result.get("notice", ""), "choices": result.get("choices", [])}
         if result.get("action") == "create_video":
             meta["batch_id"] = (result.get("data") or {}).get("batch_id")
         _save_message(conversation_id, "assistant", result["message"], meta)
@@ -250,6 +255,7 @@ async def _assistant_reply(input: Any) -> dict[str, Any]:
         "para o banco, ratio = uma proporção fixa das cenas), args.seconds (Short: 60, 75 ou 90) e args.minutes (longo: 5, 8, 10 ou 15). "
         "Não pergunte origem, critério da IA nem duração se o usuário não falar deles: o padrão é o do canal e 75 s ou 8 min. "
         "Sem canais conectados, o vídeo vai para a Biblioteca, sem publicar. Se faltar formato ou tema, use clarify. "
+        "Ao perguntar qual canal usar, use clarify com args.ask=\"channel\"; o chat mostra os canais como botões. "
         "No modo auto, use create_video assim que tiver formato e tema. No modo plan, use video_plan primeiro "
         "e create_video somente quando o usuário confirmar o último plano. "
         "Use settings_status quando perguntarem sobre modelos, provedores, chaves ou o que falta configurar. "
@@ -268,7 +274,10 @@ async def _assistant_reply(input: Any) -> dict[str, Any]:
     args = decision.get("args") if isinstance(decision.get("args"), dict) else {}
 
     if action in {"reply", "clarify"}:
-        return {"action": action, "message": message or "Pode me contar um pouco mais sobre o que você precisa?"}
+        result = {"action": action, "message": message or "Pode me contar um pouco mais sobre o que você precisa?"}
+        if action == "clarify" and (args.get("ask") == "channel" or "canal" in message.casefold()):
+            result["choices"] = _channel_choices(channels)
+        return result
     if action == "settings_status":
         return {"action": action, "message": _settings_status_message(), "data": m.app_status_summary()}
     if action == "channels":
@@ -311,8 +320,9 @@ async def _assistant_reply(input: Any) -> dict[str, Any]:
     if action in {"video_plan", "create_video"} and (wants_library or (not channel and not channels)):
         channel = m.local_channel()
     if not channel:
-        detail = "Conecte um canal antes de continuar." if not channels else "Selecione um canal ou diga o nome exato dele."
-        return {"action": "clarify", "message": detail}
+        if not channels:
+            return {"action": "clarify", "message": "Conecte um canal antes de continuar."}
+        return {"action": "clarify", "message": "Selecione um canal ou diga o nome exato dele.", "choices": _channel_choices(channels)}
 
     try:
         channel_id = UUID(str(channel["id"]))
