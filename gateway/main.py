@@ -268,6 +268,13 @@ class AssistantChatInput(BaseModel):
     channel_id: str | None = Field(default=None, max_length=36)
     # "plan" by default so an older client never creates a video without confirming a plan.
     mode: Literal["auto", "plan"] = "plan"
+    # Set by the Criar chat so the turn is saved to its history; without it nothing is stored.
+    conversation_id: UUID | None = None
+
+
+class ConversationPatch(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=120, pattern=r"\S")
+    archived: bool | None = None
 
 
 WORDS_PER_MINUTE = 150  # calibration knob: Edge TTS narrates ~150 words/min at voice rate 1.0
@@ -554,7 +561,7 @@ from gateway.routers.runtime import runtime_bootstrap
 from gateway.routers.projects import create_project, delete_project, get_project, list_projects, patch_project
 from gateway.routers.settings import generation_defaults, list_moonshot_models, list_nvidia_models, provider_readiness, put_generation_defaults, test_nvidia_model, update_providers, validate_provider_key
 from gateway.routers.jobs import approve_job, artifact_proxy, cancel_job, cancel_schedule, create_job, create_thumbnail, delete_job, derive_shorts, generate_metadata, get_job, get_thumbnail, job_events, list_jobs, publish_job, put_metadata, review_job, retry_job
-from gateway.routers.assistant import assistant_chat
+from gateway.routers.assistant import assistant_chat, delete_conversation, get_conversation, list_conversations, patch_conversation
 from gateway.routers.scripts import long_script, long_script_stream, script_proposal, script_reference, script_terms, short_script
 from gateway.routers.channels import delete_channel, list_channels, patch_channel, refresh_channel, tiktok_connect, tiktok_reconnect_link, youtube_auth_callback, youtube_connect
 from gateway.routers.agents import analytics_overview, analytics_platform_overview, list_operators, list_schedule, put_operator, refresh_analytics, run_operator, strategy

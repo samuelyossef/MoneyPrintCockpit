@@ -229,6 +229,17 @@ O seletor "Ao pedir um vídeo" escolhe o modo:
 
 Nos dois modos, o vídeo segue o pipeline e a revisão normais. Reenviar a mesma conversa não cria um lote duplicado.
 
+### Histórico de conversas
+
+Cada conversa do Criar é salva no SQLite do cockpit, mensagem a mensagem. O botão **Histórico**, na barra do Criar, lista as conversas da mais recente para a mais antiga. Clicar numa conversa a reabre com o plano, os avisos e o andamento do vídeo, e dá para continuar de onde parou. O título começa como o início da primeira mensagem.
+
+Cada linha da lista tem três ações:
+- **Renomear:** troca o título (até 120 caracteres).
+- **Arquivar:** tira a conversa da lista principal. "Ver arquivadas" mostra essas conversas e permite desarquivar. Escrever numa conversa arquivada a traz de volta.
+- **Excluir:** apaga a conversa e as mensagens, sem volta. Os vídeos criados nela continuam na Biblioteca.
+
+Ao abrir o app, o Criar começa numa conversa nova. O botão "Nova conversa" também começa uma, sem apagar a anterior.
+
 ## API principal
 
 As rotas locais abaixo não exigem usuário autenticado. Operações de mutação exigem o token CSRF interno; leituras e health checks são diretos. Swagger só aparece com `ENABLE_API_DOCS=1`.
@@ -244,7 +255,7 @@ As rotas locais abaixo não exigem usuário autenticado. Operações de mutaçã
 | Operador | `/api/agents/operators` e execução manual por canal |
 | Analytics | `/api/analytics/overview`, `/api/agents/analytics` |
 | Ajustes | `/api/settings/providers`, `/api/settings/generation-defaults` |
-| Assistente | `POST /api/assistant/chat` |
+| Assistente | `POST /api/assistant/chat`; histórico em `/api/assistant/conversations` (listar, abrir, renomear ou arquivar com `PATCH`, excluir) |
 | Avisos | `/api/notifications`, `/api/logs` |
 
 O estado operacional do cockpit fica no SQLite em `runtime`. O domínio novo de crescimento fica no PostgreSQL.
