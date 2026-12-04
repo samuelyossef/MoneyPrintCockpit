@@ -67,6 +67,9 @@ async def create_job(project_id: str, input: m.JobCreate, *, generation_item_id:
             merged["video_source"] = channel_source
         elif channel_source == "stock" and merged.get("video_source") in m.AI_SOURCES:
             merged["video_source"] = "pexels"
+    if merged.get("video_source") in m.MIXED_SOURCES:
+        # Mixing needs the scene curator, which only the Criar/chat/operator pipeline runs.
+        merged["video_source"] = "pexels"
     if persona:
         merged["video_script_prompt"] = "\n".join(part for part in (f"Identidade e tom do canal: {persona}", str(merged.get("video_script_prompt") or "")) if part)
     # Turbo's encoder defaults to 2 threads; this container sees the same Docker VM CPUs as Turbo.

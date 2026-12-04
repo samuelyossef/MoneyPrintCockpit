@@ -201,7 +201,7 @@ def conflicting_channel_profile_fields(channels: list[sqlite3.Row], format: Lite
 
 
 def row_as_channel(row: sqlite3.Row) -> dict[str, Any]:
-    result = {key: row[key] for key in ("id", "platform", "name", "handle", "external_id", "status", "niche", "language", "system_prompt", "persona", "visual_style", "image_source", "thumbnail_prompt", "publish_privacy", *m.CHANNEL_PROFILE_FIELDS, "created_at", "updated_at")}
+    result = {key: row[key] for key in ("id", "platform", "name", "handle", "external_id", "status", "niche", "language", "system_prompt", "persona", "visual_style", "image_source", "ai_mix_rule", "thumbnail_prompt", "publish_privacy", *m.CHANNEL_PROFILE_FIELDS, "created_at", "updated_at")}
     result["subtitle_enabled"] = bool(result["subtitle_enabled"])
     result["video_defaults"] = m.channel_video_defaults(row)
     result["visual_guides"] = json.loads(row["visual_guides_json"] or "{}")
@@ -291,8 +291,8 @@ def save_youtube_channel(info: dict[str, Any], options: dict[str, Any]) -> str:
         video_defaults = m.normalize_channel_video_defaults(options.get("video_defaults", {}), fallback=m.channel_video_profile_fallback(profile), language=profile["language"])
         channel_id = str(uuid4())
         db.execute(
-            "INSERT INTO channels(id, platform, name, handle, external_id, status, niche, language, system_prompt, persona, visual_style, image_source, thumbnail_prompt, publish_privacy, voice_name, voice_rate, voice_volume, subtitle_enabled, subtitle_position, font_size, text_fore_color, stroke_color, stroke_width, video_defaults_json, visual_guides_json, stats_json, created_at, updated_at) VALUES (?, 'youtube', ?, ?, ?, 'connected', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (channel_id, info["name"], info["handle"], info["external_id"], options.get("niche", ""), profile["language"], options.get("system_prompt", ""), options.get("persona", ""), options.get("visual_style", ""), options.get("image_source", ""), options.get("thumbnail_prompt", ""), options.get("publish_privacy", "private"), profile["voice_name"], profile["voice_rate"], profile["voice_volume"], int(profile["subtitle_enabled"]), profile["subtitle_position"], profile["font_size"], profile["text_fore_color"], profile["stroke_color"], profile["stroke_width"], json.dumps(video_defaults), json.dumps(m.normalize_visual_guides(options.get("visual_guides", {}))), json.dumps(info["stats"]), m.now(), m.now()),
+            "INSERT INTO channels(id, platform, name, handle, external_id, status, niche, language, system_prompt, persona, visual_style, image_source, ai_mix_rule, thumbnail_prompt, publish_privacy, voice_name, voice_rate, voice_volume, subtitle_enabled, subtitle_position, font_size, text_fore_color, stroke_color, stroke_width, video_defaults_json, visual_guides_json, stats_json, created_at, updated_at) VALUES (?, 'youtube', ?, ?, ?, 'connected', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (channel_id, info["name"], info["handle"], info["external_id"], options.get("niche", ""), profile["language"], options.get("system_prompt", ""), options.get("persona", ""), options.get("visual_style", ""), options.get("image_source", ""), options.get("ai_mix_rule", ""), options.get("thumbnail_prompt", ""), options.get("publish_privacy", "private"), profile["voice_name"], profile["voice_rate"], profile["voice_volume"], int(profile["subtitle_enabled"]), profile["subtitle_position"], profile["font_size"], profile["text_fore_color"], profile["stroke_color"], profile["stroke_width"], json.dumps(video_defaults), json.dumps(m.normalize_visual_guides(options.get("visual_guides", {}))), json.dumps(info["stats"]), m.now(), m.now()),
         )
         return channel_id
 

@@ -420,7 +420,8 @@ window.CKV = (function () {
   }
   const CH_STATUS = { connected: ["active", "Conectado"], pending: ["pending", "Aguardando login"], expired: ["past_due", "Expirado"] };
   const CH_LANGS = [["pt-BR", "Português (Brasil)"], ["en-US", "English (US)"], ["es-ES", "Español"], ["de-DE", "Deutsch"]];
-  const IMAGE_SOURCES = [["", "Padrão das Configurações"], ["stock", "Banco de imagens (Pexels, Pixabay ou Coverr)"], ["ai_images", "Imagens geradas por IA (modelo da função Imagem)"], ["ai_video", "Vídeos gerados por IA (modelo da função Vídeo)"]];
+  const IMAGE_SOURCES = [["", "Padrão das Configurações"], ["stock", "Banco de imagens (Pexels, Pixabay ou Coverr)"], ["ai_images", "Imagens geradas por IA (modelo da função Imagem)"], ["ai_video", "Vídeos gerados por IA (modelo da função Vídeo)"], ["mixed_images", "Banco + imagens de IA"], ["mixed_video", "Banco + vídeos de IA"]];
+  const AI_MIX_RULES = [["", "Padrão das Configurações"], ["fallback", "Só quando o banco não tiver cena boa"], ["agent", "O agente escolhe as cenas difíceis para o banco"], ["ratio", "Uma proporção fixa das cenas"]];
   const CH_VOICES = [["pt-BR-FranciscaNeural", "Português (Brasil) — Francisca (F)"], ["pt-BR-AntonioNeural", "Português (Brasil) — Antonio (M)"], ["en-US-JennyNeural", "English (US) — Jenny (F)"], ["en-US-GuyNeural", "English (US) — Guy (M)"], ["es-ES-ElviraNeural", "Español — Elvira (F)"], ["es-ES-AlvaroNeural", "Español — Álvaro (M)"], ["de-DE-KatjaNeural", "Deutsch — Katja (F)"], ["de-DE-ConradNeural", "Deutsch — Conrad (M)"]];
   function chStatus(status) {
     const [dot, label] = CH_STATUS[status] || CH_STATUS.expired;
@@ -456,7 +457,7 @@ window.CKV = (function () {
   }
   function newCanalRec() {
     const media = { voice_name: "pt-BR-FranciscaNeural", voice_rate: 1, voice_volume: 1, subtitle_enabled: true, text_fore_color: "#FFFFFF", stroke_color: "#000000", stroke_width: 1.5 };
-    return { platform: "YouTube", niche: "", language: "pt-BR", persona: "", visual_style: "", image_source: "", thumbnail_prompt: "", publish_privacy: "private", visual_guides: { short: "", long: "" }, voice_name: media.voice_name, voice_rate: media.voice_rate, voice_volume: media.voice_volume, subtitle_enabled: media.subtitle_enabled, subtitle_position: "bottom", font_size: 56, text_fore_color: media.text_fore_color, stroke_color: media.stroke_color, stroke_width: media.stroke_width,
+    return { platform: "YouTube", niche: "", language: "pt-BR", persona: "", visual_style: "", image_source: "", ai_mix_rule: "", thumbnail_prompt: "", publish_privacy: "private", visual_guides: { short: "", long: "" }, voice_name: media.voice_name, voice_rate: media.voice_rate, voice_volume: media.voice_volume, subtitle_enabled: media.subtitle_enabled, subtitle_position: "bottom", font_size: 56, text_fore_color: media.text_fore_color, stroke_color: media.stroke_color, stroke_width: media.stroke_width,
       video_defaults: {
         short: { ...media, subtitle_position: "center", font_size: 64, paragraph_number: 5, video_count: 1, video_clip_duration: 4, video_concat_mode: "script", video_transition_mode: "", video_clip_speed: 1, bgm_type: "", bgm_volume: 0.2 },
         long: { ...media, subtitle_position: "bottom", font_size: 48, target_minutes: 8, video_clip_duration: 6, video_concat_mode: "script", video_transition_mode: "", video_clip_speed: 1, bgm_type: "", bgm_volume: 0.2 },
@@ -537,6 +538,7 @@ window.CKV = (function () {
           ${profileField("Visibilidade padrão", sel("publish_privacy", c.publish_privacy || "private", [["private", "Sempre como privado"], ["public", "Sempre como público"]]))}
           ${profileField("Persona e tom do canal", editing ? area("persona", c.persona || "", "Descreva a voz e o público do canal.", 2000) : esc(c.persona || "Não configurada."))}
           ${profileField("Origem das imagens", sel("image_source", c.image_source || "", IMAGE_SOURCES))}
+          ${profileField("Quando usar IA (origens mistas)", sel("ai_mix_rule", c.ai_mix_rule || "", AI_MIX_RULES))}
           ${profileField("Estilo visual", editing ? area("visual_style", c.visual_style || "", "Ex.: cinematic editorial illustration, teal and orange palette.", 1000) : esc(c.visual_style || "Não configurado."))}
           ${profileField("Prompt padrão de thumbnail", editing ? area("thumbnail_prompt", c.thumbnail_prompt || "", "Descreva a identidade recorrente das thumbnails.", 1000) : esc(c.thumbnail_prompt || "Não configurado."))}
         </div></div></div>`;
@@ -1206,14 +1208,18 @@ window.CKV = (function () {
       <h2 class="glist-cap" id="sec-video">Vídeo e publicação</h2>
       <div class="glist" role="group" aria-labelledby="sec-video">
         <div class="glist-row"><label for="cfgVideoSource" class="glist-label">Origem padrão das cenas</label>
-          <select class="glist-select" id="cfgVideoSource">${[["pexels", "Pexels"], ["pixabay", "Pixabay"], ["coverr", "Coverr"], ["ai_images", "Imagens geradas por IA"], ["ai_video", "Vídeos gerados por IA"]].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></div>
+          <select class="glist-select" id="cfgVideoSource">${[["pexels", "Pexels"], ["pixabay", "Pixabay"], ["coverr", "Coverr"], ["ai_images", "Imagens geradas por IA"], ["ai_video", "Vídeos gerados por IA"], ["mixed_images", "Banco + imagens de IA"], ["mixed_video", "Banco + vídeos de IA"]].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></div>
+        <div class="glist-row"><label for="cfgAiMixRule" class="glist-label">Quando usar IA nas origens mistas</label>
+          <select class="glist-select" id="cfgAiMixRule">${[["fallback", "Só quando o banco não tiver cena boa"], ["agent", "O agente escolhe as cenas difíceis para o banco"], ["ratio", "Uma proporção fixa das cenas"]].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></div>
+        ${numRow("cfgAiMixRatio", "Proporção de cenas de IA (%)", 30, 10, 90)}
+        ${numRow("cfgAiVideoMax", "Máximo de clipes de vídeo de IA por vídeo", 20, 0, 80)}
         ${numRow("cfgDuration", "Duração de cada cena (s)", 5, 1, 30)}
         ${numRow("cfgParagraphs", "Cenas por vídeo", 5, 1, 20)}
         ${keyRow("cfgUploadPostKey", "Upload-Post", prov && prov.upload_post, "Opcional", "https://upload-post.com/")}
         <div class="glist-row"><label for="cfgUploadPostUser" class="glist-label">Usuário Upload-Post</label>
           <input class="glist-input" id="cfgUploadPostUser" value="${esc(prov && prov.upload_post_username || "")}" placeholder="nome de usuário" autocomplete="off" /></div>
       </div>
-      <p class="glist-note">Upload-Post conecta canais TikTok em <a href="#" data-view="clientes">Canais</a>. Mudanças de cena e duração valem depois de reiniciar o Turbo.</p>
+      <p class="glist-note">Upload-Post conecta canais TikTok em <a href="#" data-view="clientes">Canais</a>. Mudanças de cena e duração valem depois de reiniciar o Turbo. Nas origens mistas, cada cena busca primeiro no banco; a IA gera as cenas que o banco não cobre e, conforme o critério, também as que o agente escolher ou a proporção indicar. Vídeo de IA é cobrado por segundo: o máximo de clipes limita esse gasto.</p>
 
       <div class="glist-actions">
         <button class="btn" id="cfgDiscardBtn" type="button">Descartar</button>
@@ -1348,8 +1354,9 @@ window.CKV = (function () {
               <div style="display:flex;justify-content:space-between;align-items:center;margin:0 0 7px"><label class="dr-sec" style="margin:0">Palavras-chave das filmagens (opcional)</label><button class="btn sm" type="button" id="genTermsAiBtn">Gerar palavras-chave</button></div>
               <input class="np-input" id="genTermsInput" style="width:100%" placeholder="deep ocean, ocean life — separadas por vírgula (em inglês o Pexels acha mais)" />
             </div>
-            <label class="md-field">Origem das imagens<select class="set-select" id="genVideoSource" style="width:100%"><option value="">Seguir canal/configurações</option><option value="stock">Banco de imagens (Pexels, Pixabay ou Coverr)</option><option value="ai_images">Imagens geradas por IA (modelo da função Imagem)</option><option value="ai_video">Vídeos gerados por IA (modelo da função Vídeo)</option></select></label>
-            <div class="card-note">Imagens NVIDIA usam cota de geração. A curadoria visual continua ativa.</div>
+            <label class="md-field">Origem das imagens<select class="set-select" id="genVideoSource" style="width:100%"><option value="">Seguir canal/configurações</option><option value="stock">Banco de imagens (Pexels, Pixabay ou Coverr)</option><option value="ai_images">Imagens geradas por IA (modelo da função Imagem)</option><option value="ai_video">Vídeos gerados por IA (modelo da função Vídeo)</option><option value="mixed_images">Banco + imagens de IA</option><option value="mixed_video">Banco + vídeos de IA</option></select></label>
+            <label class="md-field">Quando usar IA (origens mistas)<select class="set-select" id="genAiMixRule" style="width:100%"><option value="">Seguir canal/configurações</option><option value="fallback">Só quando o banco não tiver cena boa</option><option value="agent">O agente escolhe as cenas difíceis para o banco</option><option value="ratio">Uma proporção fixa das cenas</option></select></label>
+            <div class="card-note">Toda cena, do banco ou da IA, passa pelo juiz de visão. Imagens e vídeos de IA consomem crédito do provedor.</div>
             </details>
             <div id="genChannelRow" ${isLong && localStorage.getItem("moneyprint-create-channel-long") ? "hidden" : ""}>
               <label class="dr-sec" style="margin:0 0 7px">${isLong ? "Selecione o canal" : "Segundo canal (opcional)"}</label>

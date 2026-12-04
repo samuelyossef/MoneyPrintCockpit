@@ -20,7 +20,10 @@ router = APIRouter()
 PLAN_PREFIX = "Plano do vídeo:"
 FORMAT_LABELS = {"short": "Short (vertical)", "long": "vídeo longo (horizontal)"}
 SOURCE_LABELS = {"": "padrão do canal ou das Configurações", "stock": "banco de filmagens (Pexels, Pixabay, Coverr)",
-                 "ai_images": "imagens geradas por IA", "ai_video": "vídeos gerados por IA"}
+                 "ai_images": "imagens geradas por IA", "ai_video": "vídeos gerados por IA",
+                 "mixed_images": "banco de filmagens + imagens de IA", "mixed_video": "banco de filmagens + vídeos de IA"}
+MIX_RULE_LABELS = {"fallback": "IA só nas cenas que o banco não cobrir", "agent": "IA nas cenas que o agente escolher",
+                   "ratio": "IA numa proporção fixa das cenas, definida em Configurações"}
 SHORT_SECONDS = {60: 4, 75: 5, 90: 6}  # paragraph_number that gives each Short length
 LONG_MINUTES = {5, 8, 10, 15}
 NO_CHANNEL_WORDS = {"sem canal", "biblioteca", "nenhum", "nenhum canal", "local"}
@@ -38,9 +41,16 @@ def _video_options(format: str, args: dict[str, Any]) -> tuple[dict[str, Any], s
     source = str(args.get("source") or "").strip().lower()
     if source not in SOURCE_LABELS:
         return {"action": "clarify", "message": "As cenas vêm do banco de filmagens, de imagens geradas por IA ou de vídeos gerados por IA?"}
-    if source in m.AI_SOURCES and not m.ai_source_ready(source):
+    if (source in m.AI_SOURCES or source in m.MIXED_SOURCES) and not m.ai_source_ready(source):
         return {"action": "settings_needed", "message": m.ai_source_missing_detail(source)}
     settings: dict[str, Any] = {"video_source": source} if source else {}
+    label = SOURCE_LABELS[source]
+    rule = str(args.get("ai_rule") or "").strip().lower()
+    if rule and rule not in MIX_RULE_LABELS:
+        return {"action": "clarify", "message": "A IA entra só nas cenas que o banco não cobrir, nas cenas que o agente escolher ou numa proporção fixa?"}
+    if rule and source in m.MIXED_SOURCES:  # the rule only matters when stock and AI share the video
+        settings["ai_mix_rule"] = rule
+        label += f" ({MIX_RULE_LABELS[rule]})"
     if format == "short":
         seconds = _number(args.get("seconds")) or 75
         if seconds not in SHORT_SECONDS:
@@ -53,7 +63,7 @@ def _video_options(format: str, args: dict[str, Any]) -> tuple[dict[str, Any], s
             return {"action": "clarify", "message": "O vídeo longo pode ter 5, 8, 10 ou 15 minutos. Qual prefere?"}
         settings["target_minutes"] = minutes
         duration = f"{minutes} min"
-    return settings, SOURCE_LABELS[source], duration
+    return settings, label, duration
 
 
 async def _video_action(action: str, input: Any, channel: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
@@ -159,8 +169,10 @@ async def _assistant_reply(input: Any) -> dict[str, Any]:
         "ou um nome que corresponda exatamente à lista. "
         "Para fazer um vídeo use video_plan (mostrar o plano sem criar nada) ou create_video (colocar o vídeo na fila), "
         "ambos com args.format (short ou long), args.subject e, quando o usuário disser, args.channel (nome do canal ou \"sem canal\"), "
-        "args.source (stock, ai_images ou ai_video), args.seconds (Short: 60, 75 ou 90) e args.minutes (longo: 5, 8, 10 ou 15). "
-        "Não pergunte origem nem duração se o usuário não falar delas: o padrão é o do canal e 75 s ou 8 min. "
+        "args.source (stock, ai_images, ai_video, mixed_images ou mixed_video; mixed = banco de filmagens e IA no mesmo vídeo), "
+        "args.ai_rule (só com mixed: fallback = IA só nas cenas que o banco não cobrir, agent = o agente escolhe as cenas difíceis "
+        "para o banco, ratio = uma proporção fixa das cenas), args.seconds (Short: 60, 75 ou 90) e args.minutes (longo: 5, 8, 10 ou 15). "
+        "Não pergunte origem, critério da IA nem duração se o usuário não falar deles: o padrão é o do canal e 75 s ou 8 min. "
         "Sem canais conectados, o vídeo vai para a Biblioteca, sem publicar. Se faltar formato ou tema, use clarify. "
         "No modo auto, use create_video assim que tiver formato e tema. No modo plan, use video_plan primeiro "
         "e create_video somente quando o usuário confirmar o último plano. "
