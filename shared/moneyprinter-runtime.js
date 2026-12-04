@@ -133,8 +133,25 @@
   // for the "Em produção" panel on the Criar screen (design: MoneyPrinter Cockpit UI canvas).
   const CRIAR_STEPS = ["Roteiro", "Revisão do texto", "Termos de busca", "Escolha das cenas", "Narração e montagem", "Revisão final"];
   const CRIAR_STEP_THRESHOLDS = [5, 10, 20, 40, 50, 100];
+  // Maps the generation_batch_item pipeline stage (gateway/auto_generation.py _save calls) to
+  // the same six steps, for a request still being prepared - roteiro/revisão/termos/cenas -
+  // before Turbo creates the real job that carries a numeric progress.
+  const BATCH_STAGE_STEP = {
+    queued: 0, topic: 0, topic_done: 0, requirements: 0, requirements_done: 0, script: 0, script_done: 0,
+    orthographic_review: 1, orthographic_review_done: 1, editorial_review: 1, editorial_repair: 1, editorial_review_done: 1,
+    terms: 2, terms_done: 2,
+    visual_curator: 3, visual_curator_done: 3,
+  };
   function criarStageInfo(job) {
     if (job.state === "completed" || job.state === "approved") return { steps: CRIAR_STEPS.map(() => "done"), label: "Concluído", pct: 100 };
+    if (job.isBatchItem) {
+      const activeIdx = BATCH_STAGE_STEP[job.stage] ?? 0;
+      const blocked = job.state === "failed" || job.state === "paused" || job.state === "reconciliation_required";
+      return {
+        steps: CRIAR_STEPS.map((_, i) => i < activeIdx ? "done" : i === activeIdx ? (blocked ? "error" : "active") : "pending"),
+        label: job.error || (blocked ? "Pausado" : CRIAR_STEPS[activeIdx]), pct: Math.round((activeIdx / CRIAR_STEPS.length) * 100),
+      };
+    }
     const pct = Math.max(0, Math.min(100, job.progress || 0));
     if (job.state === "failed" || job.state === "interrupted") {
       const done = CRIAR_STEP_THRESHOLDS.filter(t => pct >= t).length;
@@ -421,6 +438,19 @@
           }
         }
       }
+      // Before Turbo gets a job (roteiro, revisão, termos, escolha das cenas), the chat's
+      // request only exists as a generation_batch_item with no job_id yet - invisible to
+      // /projects/*/jobs above. Add those here so "Em produção" shows the real pipeline stage
+      // instead of nothing until rendering starts.
+      try {
+        const batches = await request("/generation-batches?limit=20");
+        for (const batch of batches) {
+          for (const item of batch.items || []) {
+            if (item.job_id || item.state === "deleted") continue;
+            pending.push({ id: item.id, subject: batch.subject, state: item.state, error: item.error, projectName: "", format: batch.format, channelId: item.channel_id || null, created_at: batch.created_at, stage: item.stage, isBatchItem: true });
+          }
+        }
+      } catch (_) { /* optional: Em produção just shows less detail without it */ }
       completed.sort((a, b) => (b.job.completed_at || "").localeCompare(a.job.completed_at || ""));
       const vert = [], horiz = [];
       for (const { job, project, video } of completed) {

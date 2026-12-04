@@ -273,12 +273,12 @@ def list_auto_batches(limit: int = 15) -> list[dict[str, Any]]:
         result = []
         for row in rows:
             items = [dict(item) for item in db.execute(
-                "SELECT i.id, i.channel_name, i.state, i.stage, i.error, i.job_id, q.state AS quality_state, q.report_json AS quality_report_json "
+                "SELECT i.id, i.channel_id, i.channel_name, i.state, i.stage, i.error, i.job_id, q.state AS quality_state, q.report_json AS quality_report_json "
                 "FROM generation_batch_items i LEFT JOIN generation_quality q ON q.item_id=i.id WHERE i.batch_id=? ORDER BY i.created_at", (row["id"],)
             )]
             for index, item in enumerate(items):
                 latest = db.execute(
-                    "SELECT i.id, i.channel_name, i.state, i.stage, i.error, i.job_id, i.batch_id, i.repair_attempt, "
+                    "SELECT i.id, i.channel_id, i.channel_name, i.state, i.stage, i.error, i.job_id, i.batch_id, i.repair_attempt, "
                     "q.state AS quality_state, q.report_json AS quality_report_json "
                     "FROM generation_batch_items i LEFT JOIN generation_quality q ON q.item_id=i.id "
                     "WHERE i.repair_root_item_id=? ORDER BY i.repair_attempt DESC LIMIT 1", (item["id"],)
@@ -290,7 +290,9 @@ def list_auto_batches(limit: int = 15) -> list[dict[str, Any]]:
                     video.get("reason", "") for video in report.get("videos", []) if not video.get("approved")
                 ))[:500]
                 item["repair_max_attempts"] = MAX_AUTO_REPAIRS
-            result.append({"batch_id": row["id"], "created_at": row["created_at"], "format": json.loads(row["input_json"])["format"],
+            input_data = json.loads(row["input_json"])
+            result.append({"batch_id": row["id"], "created_at": row["created_at"], "format": input_data["format"],
+                           "subject": input_data.get("subject", ""),
                            "source": "operator" if row["operator_run_id"] else "generator", "items": items})
     return result
 
