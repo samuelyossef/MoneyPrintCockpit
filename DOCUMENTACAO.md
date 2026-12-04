@@ -231,7 +231,7 @@ Nos dois modos, o vídeo segue o pipeline e a revisão normais. Reenviar a mesma
 
 ### Histórico de conversas
 
-Cada conversa do Criar é salva no SQLite do cockpit, mensagem a mensagem. O botão **Histórico**, na barra do Criar, lista as conversas da mais recente para a mais antiga. Clicar numa conversa a reabre com o plano, os avisos e o andamento do vídeo, e dá para continuar de onde parou. O título começa como o início da primeira mensagem.
+Cada conversa do Criar é salva no SQLite do cockpit, mensagem a mensagem. A barra lateral lista as conversas logo abaixo do item **Criar**, da mais recente para a mais antiga. Clicar numa conversa a reabre com o plano, os avisos e o andamento do vídeo, e dá para continuar de onde parou. O título começa como o início da primeira mensagem.
 
 Cada linha da lista tem três ações:
 - **Renomear:** troca o título (até 120 caracteres).

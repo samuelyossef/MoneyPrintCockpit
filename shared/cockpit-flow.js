@@ -10,9 +10,7 @@ window.CockpitFlow = (function () {
   /* ── Criar: a conversa é a coluna principal; "Em produção" é o painel lateral ── */
   function criar(scope) {
     return {
-      actions: `<span class="chat-history-anchor"><button class="tb" type="button" id="assistantChatHistory" data-pop="assistantChatHistoryPop" aria-controls="assistantChatHistoryPop" aria-label="Histórico de conversas" title="Histórico de conversas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></button>
-        <div class="pop to-right chat-history-pop" id="assistantChatHistoryPop"></div></span>
-        <button class="tb" type="button" id="assistantChatNewChat" aria-label="Nova conversa" title="Nova conversa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>`,
+      actions: `<button class="tb" type="button" id="assistantChatNewChat" aria-label="Nova conversa" title="Nova conversa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>`,
       main: V.assistantChat(),
       aside: `<h2 class="insp-title">Em produção</h2>
         <div class="insp-stack" id="criarInspectorBody"><div class="insp-empty">Nada em andamento agora.</div></div>

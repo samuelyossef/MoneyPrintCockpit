@@ -129,6 +129,38 @@ a { color: inherit; text-decoration: none; }
   color: var(--muted);
 }
 
+/* Conversas do Criar, recuadas sob o item Criar; as ações aparecem ao passar o mouse ou focar a linha. */
+.sb-chats { display: flex; flex-direction: column; gap: 1px; padding: 2px 0 6px 22px; }
+.sb-chat { display: flex; align-items: center; border-radius: 8px; }
+.sb-chat:hover, .sb-chat:focus-within { background: var(--hover); }
+.sb-chat.is-active { background: var(--active); }
+.sb-chat-open {
+  appearance: none; border: 0; background: transparent; flex: 1 1 auto; min-width: 0; min-height: 32px;
+  padding: 0 8px; border-radius: 8px; text-align: left; font: inherit; font-size: 13px; color: var(--ink-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default;
+}
+.sb-chat.is-active .sb-chat-open { color: var(--ink); font-weight: 500; }
+.sb-chat-actions { display: none; padding-right: 2px; }
+.sb-chat:hover .sb-chat-actions, .sb-chat:focus-within .sb-chat-actions { display: flex; }
+.sb-chat-act {
+  appearance: none; border: 0; background: transparent; width: 26px; height: 26px; border-radius: 6px;
+  display: inline-flex; align-items: center; justify-content: center; color: var(--muted);
+}
+.sb-chat-act:hover { background: var(--active); color: var(--ink); }
+.sb-chat-act svg { width: 14px; height: 14px; }
+.sb-chat-note { padding: 6px 8px; font-size: 12px; color: var(--muted); }
+.sb-chat-toggle {
+  appearance: none; border: 0; background: transparent; align-self: flex-start; padding: 6px 8px; border-radius: 8px;
+  font: inherit; font-size: 12px; color: var(--accent-text);
+}
+.sb-chat-toggle:hover { background: var(--hover); }
+.sb-chat-open:focus-visible, .sb-chat-act:focus-visible, .sb-chat-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Touch screens have no hover: keep the actions visible and big enough to tap. */
+@media (hover: none) {
+  .sb-chat-actions { display: flex; }
+  .sb-chat-act { width: 36px; height: 36px; }
+}
+
 /* Footer: status like the canvas ("● Tudo funcionando"), plus theme and notifications. */
 .sb-foot { margin-top: auto; padding: 12px 4px 0 12px; display: flex; align-items: center; gap: 4px; }
 .sb-status {

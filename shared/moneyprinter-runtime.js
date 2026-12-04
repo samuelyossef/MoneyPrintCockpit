@@ -1769,12 +1769,92 @@
     : ["settings_status", "settings_needed"].includes(action) ? SETTINGS_ACTION : [];
   const errorActions = text => /Configura/.test(text) ? SETTINGS_ACTION : [];
   const chatTitle = text => { const title = text.split(/\s+/).filter(Boolean).join(" "); return title.length > 60 ? title.slice(0, 60) + "…" : title; };
-  const HISTORY_ICON = {
-    rename: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
-    archive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></svg>',
-    unarchive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M12 17v-5M9.5 14.5 12 12l2.5 2.5"/></svg>',
-    delete: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>',
-  };
+  // The sidebar lists the saved conversations (cockpit-app.js draws them from chatHistory).
+  const chatHistory = { items: [], archived: false, error: "" };
+  let renderOpenChat = null; // repaints the Criar chat while it is on screen; set by bindAssistantChat
+  const repaintChat = () => { if (renderOpenChat) renderOpenChat(); };
+  const repaintSidebar = () => { if (window.CK.__renderSidebar) window.CK.__renderSidebar(); };
+
+  const ITEM_STATES = { queued: "Na fila", processing: "Preparando roteiro e cenas", submitted: "Renderizando", repairing: "Corrigindo", paused: "Pausado", failed: "Falhou", completed: "Pronto", approved: "Aprovado" };
+  // Follows the batch the chat created until it finishes, updating that message's status line.
+  // Stops once another conversation is opened; reopening this one follows it again.
+  async function followBatch(chat, message, batchId) {
+    message.following = true;
+    try {
+      for (let attempt = 0; attempt < 1440 && chat === assistantChat; attempt++) {
+        try {
+          const batch = await request(`/generation-batches/${encodeURIComponent(batchId)}`);
+          if (chat !== assistantChat) return;
+          const item = (batch.items || [])[0] || {};
+          const state = item.job_state || item.state;
+          const progress = Number(item.job_progress) > 0 && batch.status === "processing" ? ` · ${Math.round(Number(item.job_progress))}%` : "";
+          message.status = `Andamento: ${ITEM_STATES[state] || ITEM_STATES[item.state] || state || "Na fila"}${progress}${item.error ? ` — ${item.error}` : ""}`;
+          if (batch.status !== "processing") {
+            message.followed = true;
+            if (item.job_id && item.artifact_id && !(message.actions || []).some(action => action.href)) message.actions = [{ label: "Assistir", href: `${API}/jobs/${encodeURIComponent(item.job_id)}/artifacts/${encodeURIComponent(item.artifact_id)}/stream` }, ...(message.actions || [])];
+            repaintChat();
+            return;
+          }
+          repaintChat();
+        } catch (_) { /* Gateway briefly offline: keep following. */ }
+        await new Promise(resolve => setTimeout(resolve, 5000));
+      }
+    } finally { message.following = false; }
+  }
+  const followOpenBatches = () => assistantChat.messages.forEach(message => {
+    if (message.batchId && !message.followed && !message.following) followBatch(assistantChat, message, message.batchId);
+  });
+
+  async function syncChatHistory() {
+    try {
+      chatHistory.items = await request("/assistant/conversations?archived=" + chatHistory.archived);
+      chatHistory.error = "";
+    } catch (error) {
+      chatHistory.items = [];
+      chatHistory.error = "Não foi possível carregar as conversas.";
+    }
+    repaintSidebar();
+  }
+  const conversationPath = conversationId => "/assistant/conversations/" + encodeURIComponent(conversationId);
+  const conversationTitle = conversationId => (chatHistory.items.find(item => item.id === conversationId) || {}).title || "";
+  function startNewChat() {
+    assistantChat = newChat();
+    repaintChat();
+    repaintSidebar();
+  }
+  async function openConversation(conversationId) {
+    const data = await request(conversationPath(conversationId));
+    assistantChat = {
+      id: data.id, title: data.title,
+      messages: data.messages.map(item => item.role === "user" ? { role: "user", content: item.content } : {
+        role: "assistant", content: item.content, notice: item.notice || "", batchId: item.batch_id || null,
+        actions: item.error ? errorActions(item.content) : chatActions(item.action),
+      }),
+    };
+    window.CK.__go("criar"); // redraws Criar with this conversation and the sidebar with it selected
+  }
+  async function renameConversation(conversationId) {
+    const title = window.prompt("Novo nome da conversa:", conversationTitle(conversationId));
+    if (title === null || !title.trim()) return;
+    const updated = await request(conversationPath(conversationId), { method: "PATCH", body: JSON.stringify({ title: title.trim().slice(0, 120) }) });
+    if (assistantChat.id === conversationId) { assistantChat.title = updated.title; repaintChat(); }
+    await syncChatHistory();
+  }
+  async function archiveConversation(conversationId) {
+    await request(conversationPath(conversationId), { method: "PATCH", body: JSON.stringify({ archived: !chatHistory.archived }) });
+    if (!chatHistory.archived && assistantChat.id === conversationId) startNewChat();
+    await syncChatHistory();
+  }
+  async function deleteConversation(conversationId) {
+    if (!window.confirm(`Excluir a conversa “${conversationTitle(conversationId) || "sem título"}”? Essa ação não pode ser desfeita. Os vídeos criados nela continuam na Biblioteca.`)) return;
+    await request(conversationPath(conversationId), { method: "DELETE" });
+    if (assistantChat.id === conversationId) startNewChat();
+    await syncChatHistory();
+  }
+  function toggleArchivedChats() {
+    chatHistory.archived = !chatHistory.archived;
+    return syncChatHistory();
+  }
 
   function bindAssistantChat(body, prefix) {
     const id = prefix || "assistantChat";
@@ -1788,8 +1868,6 @@
     try { localStorage.removeItem("assistantChatMode"); } catch {}
     const scroller = root.closest(".screen-main") || root;
     const screenTitle = root.querySelector(".screen-title");
-    const historyPop = root.querySelector("#" + id + "HistoryPop");
-    let showArchived = false;
 
     const render = () => {
       if (screenTitle) screenTitle.textContent = assistantChat.title || "Novo vídeo";
@@ -1815,42 +1893,16 @@
       }
       scroller.scrollTop = scroller.scrollHeight;
     };
+    renderOpenChat = () => { if (document.body.contains(feed)) render(); };
     // A reply lands in the conversation it was sent from, even if another one is open now.
     const addMessage = (chat, role, content, extra) => {
       const target = chat.id === assistantChat.id ? assistantChat : chat;
       const message = { role, content, ...(extra || {}) };
       target.messages.push(message);
       if (role === "user" && !target.title) target.title = chatTitle(content);
-      if (target === assistantChat) render();
+      if (target === assistantChat) repaintChat();
       return message;
     };
-    const ITEM_STATES = { queued: "Na fila", processing: "Preparando roteiro e cenas", submitted: "Renderizando", repairing: "Corrigindo", paused: "Pausado", failed: "Falhou", completed: "Pronto", approved: "Aprovado" };
-    // Follows the batch the chat created until it finishes, updating that message's status line.
-    // Stops once the conversation is closed or this screen is redrawn; reopening it follows again.
-    const followBatch = async (chat, message, batchId) => {
-      for (let attempt = 0; attempt < 1440; attempt++) {
-        if (chat !== assistantChat || !document.body.contains(feed)) return;
-        try {
-          const batch = await request(`/generation-batches/${encodeURIComponent(batchId)}`);
-          if (chat !== assistantChat || !document.body.contains(feed)) return;
-          const item = (batch.items || [])[0] || {};
-          const state = item.job_state || item.state;
-          const progress = Number(item.job_progress) > 0 && batch.status === "processing" ? ` · ${Math.round(Number(item.job_progress))}%` : "";
-          message.status = `Andamento: ${ITEM_STATES[state] || ITEM_STATES[item.state] || state || "Na fila"}${progress}${item.error ? ` — ${item.error}` : ""}`;
-          if (batch.status !== "processing") {
-            message.followed = true;
-            if (item.job_id && item.artifact_id && !(message.actions || []).some(action => action.href)) message.actions = [{ label: "Assistir", href: `${API}/jobs/${encodeURIComponent(item.job_id)}/artifacts/${encodeURIComponent(item.artifact_id)}/stream` }, ...(message.actions || [])];
-            render();
-            return;
-          }
-          render();
-        } catch (_) { /* Gateway briefly offline: keep following. */ }
-        await new Promise(resolve => setTimeout(resolve, 5000));
-      }
-    };
-    const followOpenBatches = () => assistantChat.messages.forEach(message => {
-      if (message.batchId && !message.followed) followBatch(assistantChat, message, message.batchId);
-    });
     const send = async () => {
       const content = input.value.trim();
       if (!content || sendButton.disabled) return;
@@ -1875,6 +1927,7 @@
         sendButton.disabled = false;
         sendButton.classList.remove("is-busy");
         input.focus();
+        syncChatHistory(); // a first message adds the conversation to the sidebar
       }
     };
 
@@ -1882,95 +1935,12 @@
     input.addEventListener("keydown", event => {
       if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); send(); }
     });
-
-    /* ── Histórico: lista, reabrir, renomear, arquivar e excluir ── */
-    let historyItems = [];
-    const startNewChat = () => { assistantChat = newChat(); render(); };
-    const renderHistory = (note) => {
-      if (!historyPop) return;
-      const rows = historyItems.map(item => {
-        const current = item.id === assistantChat.id;
-        const when = item.updated_at ? new Date(item.updated_at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "";
-        const name = esc(item.title);
-        return '<div class="chat-history-row">' +
-          '<button type="button" class="pop-item" data-history-open="' + esc(item.id) + '"' + (current ? ' aria-current="true"' : "") + ">" +
-          '<span class="chat-history-text"><span class="chat-history-title">' + name + '</span><span class="sub">' + esc(when) + (current ? " · aberta" : "") + "</span></span></button>" +
-          '<button type="button" class="tb" data-history-rename="' + esc(item.id) + '" aria-label="Renomear ' + name + '" title="Renomear">' + HISTORY_ICON.rename + "</button>" +
-          '<button type="button" class="tb" data-history-archive="' + esc(item.id) + '" aria-label="' + (showArchived ? "Desarquivar " : "Arquivar ") + name + '" title="' + (showArchived ? "Desarquivar" : "Arquivar") + '">' + (showArchived ? HISTORY_ICON.unarchive : HISTORY_ICON.archive) + "</button>" +
-          '<button type="button" class="tb" data-history-delete="' + esc(item.id) + '" aria-label="Excluir ' + name + '" title="Excluir">' + HISTORY_ICON.delete + "</button></div>";
-      }).join("");
-      historyPop.innerHTML = '<div class="pop-label">' + (showArchived ? "Conversas arquivadas" : "Conversas") + "</div>" +
-        (note ? '<div class="chat-history-note" role="status">' + esc(note) + "</div>" : "") +
-        '<div class="chat-history-list">' + (rows || '<div class="chat-history-note">' + (showArchived ? "Nenhuma conversa arquivada." : "Nenhuma conversa salva ainda.") + "</div>") + "</div>" +
-        '<button type="button" class="pop-item chat-history-toggle" data-history-toggle>' + (showArchived ? "Ver conversas ativas" : "Ver arquivadas") + "</button>";
-    };
-    const loadHistory = async () => {
-      try {
-        historyItems = await request("/assistant/conversations?archived=" + showArchived);
-        renderHistory();
-      } catch (error) { historyItems = []; renderHistory("Não foi possível carregar o histórico: " + error.message); }
-    };
-    const historyItem = conversationId => historyItems.find(item => item.id === conversationId) || { id: conversationId, title: "" };
-    const openConversation = async conversationId => {
-      try {
-        const data = await request("/assistant/conversations/" + encodeURIComponent(conversationId));
-        assistantChat = {
-          id: data.id, title: data.title,
-          messages: data.messages.map(item => item.role === "user" ? { role: "user", content: item.content } : {
-            role: "assistant", content: item.content, notice: item.notice || "", batchId: item.batch_id || null,
-            actions: item.error ? errorActions(item.content) : chatActions(item.action),
-          }),
-        };
-        historyPop.classList.remove("is-open");
-        render();
-        followOpenBatches();
-        input.focus();
-      } catch (error) { renderHistory("Não foi possível abrir a conversa: " + error.message); }
-    };
-    const historyAction = async (button, run) => {
-      button.disabled = true;
-      try { await run(); await loadHistory(); }
-      catch (error) { renderHistory(error.message); }
-    };
-    const renameConversation = (button, conversationId) => {
-      const item = historyItem(conversationId);
-      const title = window.prompt("Novo nome da conversa:", item.title);
-      if (title === null || !title.trim()) return;
-      historyAction(button, async () => {
-        const updated = await request("/assistant/conversations/" + encodeURIComponent(conversationId), { method: "PATCH", body: JSON.stringify({ title: title.trim().slice(0, 120) }) });
-        if (assistantChat.id === conversationId) { assistantChat.title = updated.title; render(); }
-      });
-    };
-    const archiveConversation = (button, conversationId) => historyAction(button, async () => {
-      await request("/assistant/conversations/" + encodeURIComponent(conversationId), { method: "PATCH", body: JSON.stringify({ archived: !showArchived }) });
-      if (!showArchived && assistantChat.id === conversationId) startNewChat();
-    });
-    const deleteConversation = (button, conversationId) => {
-      const item = historyItem(conversationId);
-      if (!window.confirm(`Excluir a conversa “${item.title || "sem título"}”? Essa ação não pode ser desfeita. Os vídeos criados nela continuam na Biblioteca.`)) return;
-      historyAction(button, async () => {
-        await request("/assistant/conversations/" + encodeURIComponent(conversationId), { method: "DELETE" });
-        if (assistantChat.id === conversationId) startNewChat();
-      });
-    };
-
     root.addEventListener("click", event => {
       const suggestion = event.target.closest("[data-chat-suggestion]");
       if (suggestion) { input.value = suggestion.textContent.trim(); input.focus(); return; }
       if (event.target.closest("#" + id + "NewChat")) { startNewChat(); input.focus(); return; }
       if (event.target.closest("[data-plan-create]")) { input.value = "pode fazer"; send(); return; }
       if (event.target.closest("[data-plan-adjust]")) { input.value = ""; input.focus(); return; }
-      // Runs before the app's [data-pop] handler opens or closes the panel, so it is filled when shown.
-      if (event.target.closest("#" + id + "History")) { loadHistory(); return; }
-      const open = event.target.closest("[data-history-open]");
-      if (open) { openConversation(open.dataset.historyOpen); return; }
-      const rename = event.target.closest("[data-history-rename]");
-      if (rename) { renameConversation(rename, rename.dataset.historyRename); return; }
-      const archive = event.target.closest("[data-history-archive]");
-      if (archive) { archiveConversation(archive, archive.dataset.historyArchive); return; }
-      const remove = event.target.closest("[data-history-delete]");
-      if (remove) { deleteConversation(remove, remove.dataset.historyDelete); return; }
-      if (event.target.closest("[data-history-toggle]")) { showArchived = !showArchived; loadHistory(); }
     });
     render();
     followOpenBatches();
@@ -2056,5 +2026,6 @@
     generator.querySelector("#genBatchResults")?.scrollIntoView({ block: "nearest" });
   }
   window.CK.__openJob = jobId => openJob(jobId).catch(error => { if (lastNotify) lastNotify(error.message); });
-  window.MoneyPrinterRuntime = { request, establishRuntime, syncNotifications, syncVideos, bindGenerator, deleteJob, retryJob, stopJob, bindConfigSettings, bindYoutubeLibraryPublish, connectChannel, channelAction, saveChannel, selectCreateChannel, bindAgents, bindAssistantChat, bindGrowth, bindAnalytics, bindJobsWorkers, bindLogs, criarStageInfo, fetchProviders };
+  window.MoneyPrinterRuntime = { request, establishRuntime, syncNotifications, syncVideos, bindGenerator, deleteJob, retryJob, stopJob, bindConfigSettings, bindYoutubeLibraryPublish, connectChannel, channelAction, saveChannel, selectCreateChannel, bindAgents, bindAssistantChat,
+    chatHistory, currentChatId: () => assistantChat.id, syncChatHistory, openConversation, renameConversation, archiveConversation, deleteConversation, toggleArchivedChats, bindGrowth, bindAnalytics, bindJobsWorkers, bindLogs, criarStageInfo, fetchProviders };
 }());

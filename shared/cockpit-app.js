@@ -76,6 +76,10 @@
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19"/>',
     moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/>',
     auto: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor" stroke="none"/>',
+    pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    archive: '<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>',
+    unarchive: '<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M12 17v-5M9.5 14.5 12 12l2.5 2.5"/>',
+    trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
   };
   const ic = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ""}</svg>`;
 
@@ -112,10 +116,37 @@
           <div class="sb-nav">${g.items.map(it => `
             <button class="sb-item ${it.v === S.view || (it.v === "criar" && ["gerador", "youtube"].includes(S.view)) ? "is-active" : ""}" data-view="${it.v}" ${it.v === S.view ? 'aria-current="page"' : ""}>
               ${ic(it.icon)}<span class="sb-label">${it.label}</span>${it.count ? `<span class="count">${it.count}</span>` : ""}
-            </button>`).join("")}</div>`).join("")}
+            </button>${it.v === "criar" ? chatHistoryList() : ""}`).join("")}</div>`).join("")}
       </div>
       <div class="sb-foot" id="sbFoot"></div></div>`;
     renderSbStatus();
+  }
+  D.__renderSidebar = renderSidebar; // moneyprinter-runtime.js repaints the chat list after it changes
+
+  /* ── histórico de conversas do Criar, logo abaixo do item Criar ── */
+  function chatHistoryList() {
+    const runtime = window.MoneyPrinterRuntime;
+    if (!runtime) return "";
+    const history = runtime.chatHistory;
+    const open = S.view === "criar" ? runtime.currentChatId() : null;
+    const archiveLabel = history.archived ? "Desarquivar" : "Arquivar";
+    const rows = history.items.map(chat => {
+      const name = safe(chat.title);
+      const current = chat.id === open;
+      return `<div class="sb-chat${current ? " is-active" : ""}">
+        <button class="sb-chat-open" type="button" data-chat-open="${safe(chat.id)}" title="${name}"${current ? ' aria-current="true"' : ""}>${name}</button>
+        <span class="sb-chat-actions">
+          <button class="sb-chat-act" type="button" data-chat-rename="${safe(chat.id)}" aria-label="Renomear ${name}" title="Renomear">${ic("pencil")}</button>
+          <button class="sb-chat-act" type="button" data-chat-archive="${safe(chat.id)}" aria-label="${archiveLabel} ${name}" title="${archiveLabel}">${ic(history.archived ? "unarchive" : "archive")}</button>
+          <button class="sb-chat-act" type="button" data-chat-delete="${safe(chat.id)}" aria-label="Excluir ${name}" title="Excluir">${ic("trash")}</button>
+        </span>
+      </div>`;
+    }).join("");
+    const empty = history.archived ? "Nenhuma conversa arquivada." : "Nenhuma conversa salva ainda.";
+    return `<div class="sb-chats" role="group" aria-label="${history.archived ? "Conversas arquivadas" : "Histórico de conversas"}">
+      ${history.error || !rows ? `<div class="sb-chat-note">${safe(history.error || empty)}</div>` : rows}
+      <button class="sb-chat-toggle" type="button" data-chat-toggle-archived>${history.archived ? "Voltar às conversas" : "Ver arquivadas"}</button>
+    </div>`;
   }
 
   /* ── status, tema e notificações (rodapé da barra lateral) ──── */
@@ -250,6 +281,17 @@
     if (t.closest("[data-reset]")) { S.org = "all"; S.period = "30d"; S.env = "Produção"; refresh(); return; }
     const per = t.closest("[data-persona]");
     if (per) { S.persona = per.dataset.persona; S.view = "overview"; closePops(); save(); renderSidebar(); renderView(); return; }
+    const chatAction = t.closest("[data-chat-open], [data-chat-rename], [data-chat-archive], [data-chat-delete], [data-chat-toggle-archived]");
+    if (chatAction) {
+      const R = window.MoneyPrinterRuntime, data = chatAction.dataset;
+      const run = data.chatOpen ? R.openConversation(data.chatOpen)
+        : data.chatRename ? R.renameConversation(data.chatRename)
+        : data.chatArchive ? R.archiveConversation(data.chatArchive)
+        : data.chatDelete ? R.deleteConversation(data.chatDelete)
+        : R.toggleArchivedChats();
+      run.catch(error => showToast(error.message));
+      return;
+    }
     const nav = t.closest("[data-view]"); if (nav) { if (nav.tagName === "A") e.preventDefault(); go(nav.dataset.view); return; }
     const goto = t.closest("[data-goto]"); if (goto) { if (goto.dataset.jobId) D.__openJob?.(goto.dataset.jobId); else go(goto.dataset.goto); return; }
     const library = t.closest("[data-open-library]");
@@ -901,6 +943,7 @@
     }
     document.body.classList.toggle("nav-collapsed", !!S.navCollapsed);
     renderSidebar(); renderView();
+    window.MoneyPrinterRuntime.syncChatHistory();
     if (startupError) showToast(startupError.message || "Não foi possível iniciar o Cockpit local.");
     fetch("/api/version", { credentials: "same-origin" }).then(async response => {
       if (!response.ok) return;
