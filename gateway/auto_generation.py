@@ -334,7 +334,7 @@ def retry_auto_item(batch_id: str, item_id: str) -> dict[str, str]:
             generated.pop("scenes", None)
         db.execute(
             "UPDATE generation_batch_items SET state='queued', error=NULL, lease_owner=NULL, lease_until=NULL, "
-            "stage='queued', generated_json=?, updated_at=? WHERE id=?",
+            "submission_started_at=NULL, stage='queued', generated_json=?, updated_at=? WHERE id=?",
             (json.dumps(generated, ensure_ascii=False), m.now(), item_id),
         )
     return {"status": "queued"}
@@ -360,6 +360,17 @@ def stop_auto_item(batch_id: str, item_id: str) -> dict[str, str]:
         )
         if cursor.rowcount != 1:
             raise HTTPException(status_code=409, detail="Apenas um canal em preparação pode ser parado.")
+        # Same release as process_next_item's failure path, which can no longer run for this item.
+        operator_run = db.execute(
+            "SELECT o.id, o.channel_id FROM operator_runs o JOIN generation_batch_items i ON i.batch_id=o.batch_id "
+            "WHERE i.id=COALESCE((SELECT repair_root_item_id FROM generation_batch_items WHERE id=?), ?)",
+            (item_id, item_id),
+        ).fetchone()
+        if operator_run:
+            detail = "Parado pelo usuário."
+            db.execute("UPDATE operator_runs SET state='failed', error=?, finished_at=? WHERE id=?", (detail, m.now(), operator_run["id"]))
+            db.execute("UPDATE operators SET lease_owner=NULL, lease_until=NULL, paused_reason=?, last_error=?, updated_at=? "
+                       "WHERE channel_id=? AND lease_owner=?", (detail, detail, m.now(), operator_run["channel_id"], operator_run["id"]))
     return {"status": "failed"}
 
 
@@ -1114,11 +1125,12 @@ async def process_next_item(owner: str) -> bool:
             detail = str(exc.detail) if isinstance(exc, HTTPException) else str(exc) if isinstance(exc, PauseGeneration) else "Não foi possível preparar o vídeo para este canal."
             if uncertain:
                 detail = "O envio ao Turbo pode ter começado. Confira os trabalhos antes de repetir para evitar vídeo duplicado."
+            # Keep the submission marker only while Turbo may hold the job; otherwise a resume would see a stale one.
             db.execute(
-                "UPDATE generation_batch_items SET state=?, stage=?, error=?, lease_owner=NULL, lease_until=NULL, updated_at=? "
-                "WHERE id=? AND lease_owner=?",
+                "UPDATE generation_batch_items SET state=?, stage=?, error=?, lease_owner=NULL, lease_until=NULL, "
+                "submission_started_at=?, updated_at=? WHERE id=? AND lease_owner=?",
                 ("reconciliation_required" if uncertain else "paused" if isinstance(exc, PauseGeneration) or isinstance(exc, HTTPException) and exc.status_code == 409 else "failed", "reconciliation_required" if uncertain else "paused" if isinstance(exc, PauseGeneration) or isinstance(exc, HTTPException) and exc.status_code == 409 else "failed",
-                 detail[:1000], m.now(), item["id"], owner),
+                 detail[:1000], current["submission_started_at"] if uncertain else None, m.now(), item["id"], owner),
             )
             root_batch_id = db.execute(
                 "SELECT batch_id FROM generation_batch_items WHERE id=COALESCE(?, ?)",
