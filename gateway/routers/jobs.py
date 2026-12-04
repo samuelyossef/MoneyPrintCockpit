@@ -265,6 +265,8 @@ async def artifact_proxy(job_id: str, artifact_id: str, mode: Literal["stream", 
             return m.local_video_response(local_copy, artifact, mode)
         raise HTTPException(status_code=502, detail="O Turbo não encontrou o artefato")
     pass_headers = {key: value for key, value in response.headers.items() if key.lower() in {"content-length", "content-range", "accept-ranges", "content-type"}}
+    # Chrome fails a disk-cache write for a proxied Range response with ERR_CACHE_OPERATION_NOT_SUPPORTED; skip caching it.
+    pass_headers["Cache-Control"] = "no-store"
     if mode == "download":
         pass_headers["Content-Disposition"] = f'attachment; filename="{artifact["filename"].replace(chr(34), "")}"'
     async def iterator() -> AsyncIterator[bytes]:
@@ -390,7 +392,7 @@ async def derive_shorts(job_id: str) -> dict[str, Any]:
         source = Path(temporary.name) / "source.mp4"
         await m.download_turbo_file(artifact["remote_path"], source)
     try:
-        from gateway.visual_specialists import probe
+        from gateway.visual_specialists import probe, run_ffmpeg
         duration = float(probe(source).get("duration") or 0)
     except Exception as exc:
         if temporary:
@@ -415,13 +417,16 @@ async def derive_shorts(job_id: str) -> dict[str, Any]:
             short_id = str(uuid4())
             target = root / short_id / "clip.mp4"
             target.parent.mkdir(parents=True, exist_ok=True)
-            render = subprocess.run(
-                ["ffmpeg", "-y", "-ss", f"{start:.2f}", "-i", str(source), "-t", f"{length:.2f}",
-                 "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
-                 "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", str(target)],
-                capture_output=True, timeout=600, check=False,
-            )
-            if render.returncode or not target.is_file() or target.stat().st_size == 0:
+            try:
+                render = run_ffmpeg(
+                    ["ffmpeg", "-y", "-ss", f"{start:.2f}", "-i", str(source), "-t", f"{length:.2f}",
+                     "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
+                     "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", str(target)],
+                    timeout=600, check=False,
+                )
+            except subprocess.SubprocessError:
+                render = None
+            if render is None or render.returncode or not target.is_file() or target.stat().st_size == 0:
                 raise HTTPException(status_code=502, detail=f"Não foi possível cortar o Short {index}.")
             timestamp = m.now()
             with m.database() as db:

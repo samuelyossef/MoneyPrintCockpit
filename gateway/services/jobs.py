@@ -235,9 +235,11 @@ def review_copy_for_artifact(job_id: str, artifact: sqlite3.Row) -> Path | None:
 
 def local_video_response(path: Path, artifact: sqlite3.Row, mode: Literal["stream", "download"]) -> FileResponse:
     filename = str(artifact["filename"]).replace('"', "")
+    # Chrome fails a disk-cache write for a Range response with ERR_CACHE_OPERATION_NOT_SUPPORTED; skip caching it.
+    headers = {"Cache-Control": "no-store"}
     if mode == "download":
-        return FileResponse(path, media_type="video/mp4", filename=filename)
-    return FileResponse(path, media_type="video/mp4")
+        return FileResponse(path, media_type="video/mp4", filename=filename, headers=headers)
+    return FileResponse(path, media_type="video/mp4", headers=headers)
 
 
 def job_row_or_404(db: sqlite3.Connection, job_id: str) -> sqlite3.Row:

@@ -80,7 +80,7 @@ def normalize_proposal(raw: dict[str, Any]) -> dict[str, Any]:
 def reference_structure(path: Path) -> dict[str, Any]:
     """Describe pacing only. The source pictures and words are not copied into the script."""
     import subprocess
-    from gateway.visual_specialists import probe
+    from gateway.visual_specialists import probe, run_ffmpeg
 
     try:
         info = probe(path)
@@ -89,10 +89,14 @@ def reference_structure(path: Path) -> dict[str, Any]:
     duration = float(info.get("duration") or 0)
     if duration <= 0:
         raise HTTPException(status_code=422, detail="O vídeo de referência não tem duração.")
-    scene = subprocess.run(
-        ["ffmpeg", "-hide_banner", "-i", str(path), "-vf", "select='gt(scene,0.3)',showinfo", "-f", "null", "-"],
-        capture_output=True, text=True, timeout=120, check=False,
-    )
+    try:
+        scene = run_ffmpeg(
+            ["ffmpeg", "-hide_banner", "-i", str(path), "-vf", "select='gt(scene,0.3)',showinfo", "-f", "null", "-"],
+            text=True, timeout=120, check=False,
+        )
+    except subprocess.SubprocessError as exc:
+        # Ffmpeg itself failed/timed out (upstream tool failure), not bad input from the caller.
+        raise HTTPException(status_code=502, detail="Não foi possível analisar o vídeo de referência.") from exc
     cuts = len(re.findall(r"pts_time:", scene.stderr))
     rate = cuts / duration
     pace = "rápido" if rate >= 0.35 else "moderado" if rate >= 0.12 else "calmo"

@@ -25,6 +25,16 @@ def main_module():
     return main
 
 
+def run_ffmpeg(args: list[str], *, timeout: float, **kwargs: Any) -> subprocess.CompletedProcess:
+    """Every ffmpeg call in this file and its callers goes through here, so a missing/unreadable
+    binary (OSError) raises the same subprocess.SubprocessError callers already catch for timeouts
+    and crashes, instead of needing its own except clause at every call site."""
+    try:
+        return subprocess.run(args, capture_output=True, timeout=timeout, **kwargs)
+    except OSError as exc:
+        raise subprocess.SubprocessError(str(exc)) from exc
+
+
 def material_root(item_id: str) -> Path:
     if not re.fullmatch(r"[0-9a-f-]{36}", item_id):
         raise HTTPException(status_code=422, detail="Identificador de geração inválido.")
@@ -233,8 +243,8 @@ async def download_candidate(candidate: dict[str, Any], item_id: str, scene_inde
 
 def probe(path: Path) -> dict[str, Any]:
     """Size, duration and audio from ffmpeg's own stream listing, so ffprobe is not required."""
-    result = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(path)], capture_output=True, text=True,
-                            encoding="utf-8", errors="replace", timeout=30, check=False)
+    result = run_ffmpeg(["ffmpeg", "-hide_banner", "-i", str(path)], text=True,
+                        encoding="utf-8", errors="replace", timeout=30, check=False)
     video = re.search(r"Stream #[^\n]*Video:[^\n]*?, (\d{2,5})x(\d{2,5})", result.stderr)
     if not video:
         raise ValueError("Arquivo sem imagem")
@@ -246,14 +256,14 @@ def probe(path: Path) -> dict[str, Any]:
 
 def sample_frame(path: Path, second: float = 0) -> bytes:
     seek = [] if path.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"} else ["-ss", str(max(0, second))]
-    result = subprocess.run(["ffmpeg", "-v", "error", *seek, "-i", str(path), "-frames:v", "1", "-vf", "scale=640:-2", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"], capture_output=True, timeout=45, check=True)
+    result = run_ffmpeg(["ffmpeg", "-v", "error", *seek, "-i", str(path), "-frames:v", "1", "-vf", "scale=640:-2", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"], timeout=45, check=True)
     if not result.stdout:
         raise ValueError("Quadro vazio")
     return result.stdout
 
 
 def detect_black_segments(path: Path) -> list[str]:
-    result = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(path), "-vf", "blackdetect=d=1.0:pix_th=0.08", "-an", "-f", "null", "-"], capture_output=True, text=True, timeout=900, check=False)
+    result = run_ffmpeg(["ffmpeg", "-hide_banner", "-i", str(path), "-vf", "blackdetect=d=1.0:pix_th=0.08", "-an", "-f", "null", "-"], text=True, timeout=900, check=False)
     if result.returncode:
         raise ValueError("Não foi possível analisar quadros pretos no vídeo final.")
     return re.findall(r"black_start:[^\r\n]+", result.stderr)
@@ -261,10 +271,10 @@ def detect_black_segments(path: Path) -> list[str]:
 
 def inspect_audio(path: Path) -> dict[str, Any]:
     """Measure the rendered soundtrack; do not infer audio quality from a video frame."""
-    result = subprocess.run([
+    result = run_ffmpeg([
         "ffmpeg", "-hide_banner", "-i", str(path), "-vn", "-af",
         "silencedetect=noise=-45dB:d=3,volumedetect", "-f", "null", "-",
-    ], capture_output=True, text=True, timeout=900, check=False)
+    ], text=True, timeout=900, check=False)
     if result.returncode:
         raise ValueError("Não foi possível medir o áudio do vídeo final.")
     peak = re.search(r"max_volume:\s*(-?[\d.]+|[-+]?inf) dB", result.stderr)
