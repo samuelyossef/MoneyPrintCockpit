@@ -354,9 +354,11 @@ class AutoGenerationTests(unittest.TestCase):
              patch.object(main, "visual_terms", new=fake_terms):
             asyncio.run(auto_generation.process_next_item("worker"))
         with main.database() as db:
-            row = db.execute("SELECT id, batch_id, state FROM generation_batch_items").fetchone()
-        self.assertEqual(row["state"], "failed")
+            row = db.execute("SELECT id, batch_id, state, submission_started_at FROM generation_batch_items").fetchone()
+        self.assertEqual((row["state"], row["submission_started_at"]), ("failed", None))
         self.assertEqual(auto_generation.retry_auto_item(row["batch_id"], row["id"]), {"status": "queued"})
+        # A resumed item must stay stoppable.
+        self.assertEqual(auto_generation.stop_auto_item(row["batch_id"], row["id"]), {"status": "failed"})
 
     def test_two_channels_prepare_and_render_independently(self):
         auto_generation.create_auto_batch("project", self.payload(
@@ -433,6 +435,22 @@ class AutoGenerationTests(unittest.TestCase):
             auto_generation._save(item_id, "worker", "topic")
         with self.assertRaises(HTTPException):
             auto_generation.stop_auto_item(batch["batch_id"], item_id)
+
+    def test_stop_releases_the_operator_run(self):
+        batch = auto_generation.create_auto_batch("project", self.payload(channel_ids=["yt"]))
+        with main.database() as db:
+            item_id = db.execute("SELECT id FROM generation_batch_items WHERE batch_id=?", (batch["batch_id"],)).fetchone()["id"]
+            db.execute("INSERT INTO operators(channel_id, enabled, updated_at) VALUES ('yt', 1, ?)", (main.now(),))
+            db.execute("INSERT INTO operator_runs(id, channel_id, slot_key, state, batch_id, started_at) VALUES ('run', 'yt', 'slot', 'running', ?, ?)",
+                       (batch["batch_id"], main.now()))
+            db.execute("UPDATE operators SET lease_owner='run', lease_until=? WHERE channel_id='yt'", (main.now(),))
+        auto_generation.stop_auto_item(batch["batch_id"], item_id)
+        with main.database() as db:
+            run = db.execute("SELECT state, finished_at FROM operator_runs WHERE id='run'").fetchone()
+            operator = db.execute("SELECT lease_owner FROM operators WHERE channel_id='yt'").fetchone()
+        self.assertEqual(run["state"], "failed")
+        self.assertIsNotNone(run["finished_at"])
+        self.assertIsNone(operator["lease_owner"])
 
     def test_stop_rejects_item_already_submitting_to_turbo(self):
         batch = auto_generation.create_auto_batch("project", self.payload())
