@@ -98,6 +98,13 @@ class GatewayContractTests(unittest.TestCase):
         asked = self._chat({"action": "clarify", "message": "Em qual canal?", "args": {"ask": "channel"}})
         self.assertEqual(asked["choices"], ["Dicas", "Sem canal"])
         self.assertNotIn("choices", self._chat({"action": "clarify", "message": "Qual o tema?"}))
+        with self.main.database() as db:
+            db.execute("INSERT INTO channels(id, platform, name, status, created_at, updated_at) VALUES ('dicas-2', 'tiktok', 'dicas', 'connected', ?, ?)",
+                       (self.main.now(), self.main.now()))
+        asked = self._chat({"action": "clarify", "message": "Em qual canal?", "args": {"ask": "channel"}})
+        self.assertCountEqual(asked["choices"], ["Dicas (id 00000000-0000-4000-8000-0000000000c1)", "dicas (id dicas-2)", "Sem canal"])
+        # The model answers a duplicated name with the id from the button.
+        self.assertEqual(self.main._assistant_channel(self.main.list_channels(), None, {"channel": "dicas", "channel_id": "dicas-2"})["id"], "dicas-2")
 
     def test_chat_plan_mode_requires_a_confirmed_plan(self):
         decision = {"action": "create_video", "args": {"channel": "Dicas", "format": "short", "subject": "Conta de luz"}}

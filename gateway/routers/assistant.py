@@ -67,8 +67,12 @@ def _video_options(format: str, args: dict[str, Any]) -> tuple[dict[str, Any], s
 
 
 def _channel_choices(channels: list[dict[str, Any]]) -> list[str]:
-    """Quick replies for "which channel?": the connected channels, plus the Library."""
-    return [str(item["name"]) for item in channels if item.get("status") == "connected" and item.get("name")] + ["Sem canal"]
+    """Quick replies for "which channel?": the connected channels, plus the Library.
+    A name shared by two channels carries the id, which the model sends back as args.channel_id."""
+    connected = [item for item in channels if item.get("status") == "connected" and item.get("name")]
+    names = [str(item["name"]).casefold() for item in connected]
+    return [str(item["name"]) if names.count(str(item["name"]).casefold()) == 1 else f"{item['name']} (id {item['id']})"
+            for item in connected] + ["Sem canal"]
 
 
 async def _video_action(action: str, input: Any, channel: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
@@ -246,8 +250,8 @@ async def _assistant_reply(input: Any) -> dict[str, Any]:
         "args.estimated=true. Para growth_plan, forneça topic, ypp_goal (mesmas métricas) e opportunity "
         "(as 12 notas); nunca defina publicação automática. Para script_proposal, forneça subject. "
         "Para short_script, forneça subject e proposal com o texto confirmado pelo usuário. "
-        "Para workflow_status, forneça workflow_id. Para ações que dependem de canal, use o canal selecionado "
-        "ou um nome que corresponda exatamente à lista. "
+        "Para workflow_status, forneça workflow_id. Para ações que dependem de canal, use o canal selecionado, "
+        "um nome que corresponda exatamente à lista ou, se o usuário citar o id, args.channel_id. "
         "Para fazer um vídeo use video_plan (mostrar o plano sem criar nada) ou create_video (colocar o vídeo na fila), "
         "ambos com args.format (short ou long), args.subject e, quando o usuário disser, args.channel (nome do canal ou \"sem canal\"), "
         "args.source (stock, ai_images, ai_video, mixed_images ou mixed_video; mixed = banco de filmagens e IA no mesmo vídeo), "
