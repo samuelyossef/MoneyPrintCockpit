@@ -269,6 +269,25 @@ class VisualSpecialistsTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertTrue(result["approved"])
 
+    def test_nvidia_reasoning_model_gets_json_token_budget(self):
+        import httpx
+        sent = []
+
+        def handler(request):
+            sent.append(json.loads(request.content))
+            return httpx.Response(200, json={"choices": [{"message": {"content": '{"approved":true,"score":90,"reason":"ok"}'}}]})
+
+        real_client = httpx.AsyncClient
+
+        def client(*_args, **_kwargs):
+            return real_client(transport=httpx.MockTransport(handler))
+
+        with patch.object(specialists, "vision_model", return_value=(main.NVIDIA_BASE_URL, "key", "moonshotai/kimi-k3.1-pro")), \
+             patch.object(specialists.httpx, "AsyncClient", new=client):
+            asyncio.run(specialists.judge_frame(b"frame", "Check sunlight"))
+        self.assertEqual(sent[0]["max_tokens"], main.NVIDIA_TASK_TOKEN_LIMITS["json"])
+        self.assertEqual(sent[0]["reasoning_effort"], "low")
+
     def test_quality_gate_requires_approved_report_for_new_job(self):
         with main.database() as db:
             db.execute("INSERT INTO projects(id, name, created_at, updated_at) VALUES ('p', 'P', ?, ?)", (main.now(), main.now()))

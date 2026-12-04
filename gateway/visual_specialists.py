@@ -320,21 +320,32 @@ async def judge_frame(frame: bytes, prompt: str) -> dict[str, Any]:
     if base_url == m.OPENROUTER_BASE_URL:
         # Routed (free) models may reason first; reasoning counts against max_tokens, as in llm_chat.
         body.update(reasoning={"effort": "low"}, max_tokens=300 + m.OPENROUTER_REASONING_HEADROOM)
+    elif base_url == m.NVIDIA_BASE_URL:
+        # A reasoning NVIDIA vision model (e.g. moonshotai/kimi-k3.1-pro) can spend the whole
+        # 300-token budget on private chain-of-thought and return no JSON at all; give it the
+        # same budget llm_chat already uses for JSON tasks, and keep its thinking shallow.
+        body["max_tokens"] = m.NVIDIA_TASK_TOKEN_LIMITS["json"]
+        if model == "moonshotai/kimi-k3.1-pro":
+            body["reasoning_effort"] = "low"
     try:
         async with httpx.AsyncClient(verify=main_module().SSL_CONTEXT, timeout=httpx.Timeout(30, read=120)) as client:
-            for attempt in range(3):
+            # Free vision models share a low per-minute rate limit across every caller, and several
+            # scenes are judged concurrently, so a short backoff (previously 2s/4s over 3 tries)
+            # kept re-hitting the same 429 before the limit reset; more tries and a longer wait
+            # give it a real chance to clear within one curation pass.
+            for attempt in range(5):
                 try:
                     response = await client.post(f"{base_url}/chat/completions", headers={"Authorization": f"Bearer {key}"}, json=body)
                     response.raise_for_status()
                     break
                 except httpx.HTTPStatusError as exc:
-                    if exc.response.status_code not in {429, 500, 502, 503, 504} or attempt == 2:
+                    if exc.response.status_code not in {429, 500, 502, 503, 504} or attempt == 4:
                         raise
                     retry_after = exc.response.headers.get("Retry-After", "")
-                    delay = min(20.0, float(retry_after)) if retry_after.replace(".", "", 1).isdigit() else 2.0 * (attempt + 1)
+                    delay = min(20.0, float(retry_after)) if retry_after.replace(".", "", 1).isdigit() else min(20.0, 5.0 * (attempt + 1))
                     await asyncio.sleep(delay)
                 except httpx.TransportError:
-                    if attempt == 2:
+                    if attempt == 4:
                         raise
                     await asyncio.sleep(2.0 * (attempt + 1))
         content = response.json()["choices"][0]["message"]["content"]
