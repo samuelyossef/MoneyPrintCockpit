@@ -91,6 +91,14 @@ class GatewayContractTests(unittest.TestCase):
         self.assertEqual(self._chat(decision, mode="auto")["data"]["batch_id"], first["data"]["batch_id"])
         self.assertEqual(self._batches(), 1)
 
+    def test_chat_asking_for_the_channel_offers_the_connected_channels(self):
+        with self.main.database() as db:
+            db.execute("INSERT INTO channels(id, platform, name, status, created_at, updated_at) VALUES ('off', 'youtube', 'Desligado', 'disconnected', ?, ?)",
+                       (self.main.now(), self.main.now()))
+        asked = self._chat({"action": "clarify", "message": "Em qual canal?", "args": {"ask": "channel"}})
+        self.assertEqual(asked["choices"], ["Dicas", "Sem canal"])
+        self.assertNotIn("choices", self._chat({"action": "clarify", "message": "Qual o tema?"}))
+
     def test_chat_plan_mode_requires_a_confirmed_plan(self):
         decision = {"action": "create_video", "args": {"channel": "Dicas", "format": "short", "subject": "Conta de luz"}}
         for mode in ("plan", None):

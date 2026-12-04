@@ -229,6 +229,8 @@ O seletor "Ao pedir um vídeo" escolhe o modo:
 
 Nos dois modos, o vídeo segue o pipeline e a revisão normais. Reenviar a mesma conversa não cria um lote duplicado.
 
+Quando o assistente pergunta em qual canal publicar, os canais conectados aparecem como botões abaixo da pergunta, junto com **Sem canal** (o vídeo fica na Biblioteca). Clicar num botão responde na hora.
+
 ### Histórico de conversas
 
 Cada conversa do Criar é salva no SQLite do cockpit, mensagem a mensagem. A barra lateral lista as conversas logo abaixo do item **Criar**, da mais recente para a mais antiga. Clicar numa conversa a reabre com o plano, os avisos e o andamento do vídeo, e dá para continuar de onde parou. O título começa como o início da primeira mensagem.
