@@ -89,10 +89,13 @@ def reference_structure(path: Path) -> dict[str, Any]:
     duration = float(info.get("duration") or 0)
     if duration <= 0:
         raise HTTPException(status_code=422, detail="O vídeo de referência não tem duração.")
-    scene = subprocess.run(
-        ["ffmpeg", "-hide_banner", "-i", str(path), "-vf", "select='gt(scene,0.3)',showinfo", "-f", "null", "-"],
-        capture_output=True, text=True, timeout=120, check=False,
-    )
+    try:
+        scene = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-i", str(path), "-vf", "select='gt(scene,0.3)',showinfo", "-f", "null", "-"],
+            capture_output=True, text=True, timeout=120, check=False,
+        )
+    except subprocess.SubprocessError as exc:
+        raise HTTPException(status_code=422, detail="Não foi possível analisar o vídeo de referência.") from exc
     cuts = len(re.findall(r"pts_time:", scene.stderr))
     rate = cuts / duration
     pace = "rápido" if rate >= 0.35 else "moderado" if rate >= 0.12 else "calmo"

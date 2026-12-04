@@ -415,12 +415,15 @@ async def derive_shorts(job_id: str) -> dict[str, Any]:
             short_id = str(uuid4())
             target = root / short_id / "clip.mp4"
             target.parent.mkdir(parents=True, exist_ok=True)
-            render = subprocess.run(
-                ["ffmpeg", "-y", "-ss", f"{start:.2f}", "-i", str(source), "-t", f"{length:.2f}",
-                 "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
-                 "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", str(target)],
-                capture_output=True, timeout=600, check=False,
-            )
+            try:
+                render = subprocess.run(
+                    ["ffmpeg", "-y", "-ss", f"{start:.2f}", "-i", str(source), "-t", f"{length:.2f}",
+                     "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
+                     "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", str(target)],
+                    capture_output=True, timeout=600, check=False,
+                )
+            except subprocess.SubprocessError as exc:
+                raise HTTPException(status_code=502, detail=f"Não foi possível cortar o Short {index}.") from exc
             if render.returncode or not target.is_file() or target.stat().st_size == 0:
                 raise HTTPException(status_code=502, detail=f"Não foi possível cortar o Short {index}.")
             timestamp = m.now()

@@ -218,10 +218,13 @@ def _extract_frames(video_path: Path, duration: float, folder: Path) -> list[Pat
     for index in range(REVIEW_FRAMES):
         frame = folder / f"frame-{index}.jpg"
         timestamp = duration * (index + 1) / (REVIEW_FRAMES + 1)
-        result = subprocess.run(
-            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", f"{timestamp:.2f}", "-i", str(video_path), "-frames:v", "1", "-vf", "scale=512:-2", "-y", str(frame)],
-            capture_output=True, timeout=60, check=False,
-        )
+        try:
+            result = subprocess.run(
+                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", f"{timestamp:.2f}", "-i", str(video_path), "-frames:v", "1", "-vf", "scale=512:-2", "-y", str(frame)],
+                capture_output=True, timeout=60, check=False,
+            )
+        except subprocess.SubprocessError:
+            continue
         if result.returncode == 0 and frame.is_file() and frame.stat().st_size:
             frames.append(frame)
     return frames

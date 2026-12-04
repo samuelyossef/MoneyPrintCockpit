@@ -7,6 +7,7 @@ import json
 import logging
 import math
 import shutil
+import subprocess
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from uuid import uuid4
@@ -514,7 +515,10 @@ def scene_preview(batch_id: str, item_id: str, scene_index: int, candidate_id: s
     if path.suffix == ".mp4":
         frame = path.with_suffix(".jpg")
         if not frame.is_file():
-            frame.write_bytes(specialists.sample_frame(path, 1))
+            try:
+                frame.write_bytes(specialists.sample_frame(path, 1))
+            except (subprocess.SubprocessError, ValueError) as exc:
+                raise HTTPException(status_code=502, detail="Não foi possível gerar a prévia.") from exc
         path = frame
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=60"})
 
