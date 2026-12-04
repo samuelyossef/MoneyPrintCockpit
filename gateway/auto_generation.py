@@ -273,12 +273,12 @@ def list_auto_batches(limit: int = 15) -> list[dict[str, Any]]:
         result = []
         for row in rows:
             items = [dict(item) for item in db.execute(
-                "SELECT i.id, i.channel_id, i.channel_name, i.state, i.stage, i.error, i.job_id, q.state AS quality_state, q.report_json AS quality_report_json "
+                "SELECT i.id, i.channel_id, i.channel_name, i.state, i.stage, i.last_pipeline_stage, i.error, i.job_id, q.state AS quality_state, q.report_json AS quality_report_json "
                 "FROM generation_batch_items i LEFT JOIN generation_quality q ON q.item_id=i.id WHERE i.batch_id=? ORDER BY i.created_at", (row["id"],)
             )]
             for index, item in enumerate(items):
                 latest = db.execute(
-                    "SELECT i.id, i.channel_id, i.channel_name, i.state, i.stage, i.error, i.job_id, i.batch_id, i.repair_attempt, "
+                    "SELECT i.id, i.channel_id, i.channel_name, i.state, i.stage, i.last_pipeline_stage, i.error, i.job_id, i.batch_id, i.repair_attempt, "
                     "q.state AS quality_state, q.report_json AS quality_report_json "
                     "FROM generation_batch_items i LEFT JOIN generation_quality q ON q.item_id=i.id "
                     "WHERE i.repair_root_item_id=? ORDER BY i.repair_attempt DESC LIMIT 1", (item["id"],)
@@ -591,15 +591,18 @@ async def _heartbeat(item_id: str, owner: str) -> None:
 def _save(item_id: str, owner: str, stage: str, generated: dict[str, Any] | None = None) -> None:
     m = main_module()
     with m.database() as db:
+        # last_pipeline_stage mirrors stage but is never overwritten by the terminal
+        # state/stage=failed|paused|reconciliation_required updates elsewhere, so the UI
+        # can still show which real step (roteiro/revisão/termos/cenas) a blocked item reached.
         if generated is None:
             result = db.execute(
-                "UPDATE generation_batch_items SET stage=?, updated_at=? WHERE id=? AND lease_owner=? AND state='processing'",
-                (stage, m.now(), item_id, owner),
+                "UPDATE generation_batch_items SET stage=?, last_pipeline_stage=?, updated_at=? WHERE id=? AND lease_owner=? AND state='processing'",
+                (stage, stage, m.now(), item_id, owner),
             )
         else:
             result = db.execute(
-                "UPDATE generation_batch_items SET stage=?, generated_json=?, updated_at=? WHERE id=? AND lease_owner=? AND state='processing'",
-                (stage, json.dumps(generated, ensure_ascii=False), m.now(), item_id, owner),
+                "UPDATE generation_batch_items SET stage=?, last_pipeline_stage=?, generated_json=?, updated_at=? WHERE id=? AND lease_owner=? AND state='processing'",
+                (stage, stage, json.dumps(generated, ensure_ascii=False), m.now(), item_id, owner),
             )
         if result.rowcount != 1:
             raise RuntimeError("A geração perdeu a reserva deste canal.")
