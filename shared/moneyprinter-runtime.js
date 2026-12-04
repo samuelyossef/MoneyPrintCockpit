@@ -441,13 +441,20 @@
       // Before Turbo gets a job (roteiro, revisão, termos, escolha das cenas), the chat's
       // request only exists as a generation_batch_item with no job_id yet - invisible to
       // /projects/*/jobs above. Add those here so "Em produção" shows the real pipeline stage
-      // instead of nothing until rendering starts.
+      // instead of nothing until rendering starts. syncVideos() itself runs continuously in the
+      // background (15s baseline, 6s while Criar is open, after every job action) regardless of
+      // screen, so skip this extra per-item-costly request unless a screen that reads
+      // PENDING_JOBS for these pre-render items is actually on screen.
+      const showsPendingBatchItems = document.querySelector("#criarInspectorBody, #bibliotecaRoot, #jobsWorkersBody");
       try {
-        const batches = await request("/generation-batches?limit=20");
+        const batches = showsPendingBatchItems ? await request("/generation-batches?limit=20") : [];
         for (const batch of batches) {
           for (const item of batch.items || []) {
             if (item.job_id || item.state === "deleted") continue;
-            pending.push({ id: item.id, subject: batch.subject, state: item.state, error: item.error, projectName: "", format: batch.format, channelId: item.channel_id || null, created_at: batch.created_at, stage: item.stage, isBatchItem: true });
+            // last_pipeline_stage is the real step last reached (roteiro/revisão/termos/cenas);
+            // stage itself gets overwritten to "failed"/"paused"/"reconciliation_required" once
+            // blocked, which isn't a BATCH_STAGE_STEP key and would otherwise show as "Roteiro".
+            pending.push({ id: item.id, subject: batch.subject, state: item.state, error: item.error, projectName: "", format: batch.format, channelId: item.channel_id || null, created_at: batch.created_at, stage: item.last_pipeline_stage || item.stage, isBatchItem: true });
           }
         }
       } catch (_) { /* optional: Em produção just shows less detail without it */ }

@@ -135,7 +135,7 @@ def _initialize_database_locked() -> None:
             CREATE TABLE IF NOT EXISTS generation_batch_items (
               id TEXT PRIMARY KEY, batch_id TEXT NOT NULL REFERENCES generation_batches(id),
               channel_id TEXT NOT NULL REFERENCES channels(id), channel_name TEXT NOT NULL,
-              state TEXT NOT NULL, stage TEXT NOT NULL, context_json TEXT NOT NULL,
+              state TEXT NOT NULL, stage TEXT NOT NULL, last_pipeline_stage TEXT, context_json TEXT NOT NULL,
               generated_json TEXT NOT NULL DEFAULT '{}', job_id TEXT REFERENCES video_jobs(id),
               repair_parent_item_id TEXT REFERENCES generation_batch_items(id),
               repair_root_item_id TEXT REFERENCES generation_batch_items(id),
@@ -195,6 +195,7 @@ def _initialize_database_locked() -> None:
             ("repair_parent_item_id", "TEXT REFERENCES generation_batch_items(id)"),
             ("repair_root_item_id", "TEXT REFERENCES generation_batch_items(id)"),
             ("repair_attempt", "INTEGER NOT NULL DEFAULT 0"),
+            ("last_pipeline_stage", "TEXT"),
         ):
             if column not in item_columns:
                 db.execute(f"ALTER TABLE generation_batch_items ADD COLUMN {column} {definition}")
