@@ -454,7 +454,7 @@
             // last_pipeline_stage is the real step last reached (roteiro/revisão/termos/cenas);
             // stage itself gets overwritten to "failed"/"paused"/"reconciliation_required" once
             // blocked, which isn't a BATCH_STAGE_STEP key and would otherwise show as "Roteiro".
-            pending.push({ id: item.id, subject: batch.subject, state: item.state, error: item.error, projectName: "", format: batch.format, channelId: item.channel_id || null, created_at: batch.created_at, stage: item.last_pipeline_stage || item.stage, isBatchItem: true });
+            pending.push({ id: item.id, batchId: batch.batch_id, subject: batch.subject, state: item.state, error: item.error, projectName: "", format: batch.format, channelId: item.channel_id || null, created_at: batch.created_at, stage: item.last_pipeline_stage || item.stage, isBatchItem: true });
           }
         }
       } catch (_) { /* optional: Em produção just shows less detail without it */ }
@@ -581,6 +581,8 @@
   async function deleteJob(jobId) { await request(`/jobs/${jobId}`, { method: "DELETE" }); await syncVideos(); }
   async function retryJob(jobId) { await request(`/jobs/${jobId}/retry`, { method: "POST" }); await syncVideos(); }
   async function stopJob(jobId) { await request(`/jobs/${jobId}/cancel`, { method: "POST" }); await syncVideos(); }
+  async function stopBatchItem(batchId, itemId) { await request(`/generation-batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}/stop`, { method: "POST" }); await syncVideos(); }
+  async function deleteBatchItem(batchId, itemId) { await request(`/generation-batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}`, { method: "DELETE" }); await syncVideos(); }
 
   const cachedDefaults = {}; // "long" / "short" per screen, "base" for Configurações
   function applyDefaults(body, defaults) {
@@ -2068,6 +2070,6 @@
     generator.querySelector("#genBatchResults")?.scrollIntoView({ block: "nearest" });
   }
   window.CK.__openJob = jobId => openJob(jobId).catch(error => { if (lastNotify) lastNotify(error.message); });
-  window.MoneyPrinterRuntime = { request, establishRuntime, syncNotifications, syncVideos, bindGenerator, deleteJob, retryJob, stopJob, bindConfigSettings, bindYoutubeLibraryPublish, connectChannel, channelAction, saveChannel, selectCreateChannel, bindAgents, bindAssistantChat,
+  window.MoneyPrinterRuntime = { request, establishRuntime, syncNotifications, syncVideos, bindGenerator, deleteJob, retryJob, stopJob, stopBatchItem, deleteBatchItem, bindConfigSettings, bindYoutubeLibraryPublish, connectChannel, channelAction, saveChannel, selectCreateChannel, bindAgents, bindAssistantChat,
     chatHistory, currentChatId: () => assistantChat.id, syncChatHistory, openConversation, renameConversation, archiveConversation, deleteConversation, toggleArchivedChats, bindGrowth, bindAnalytics, bindJobsWorkers, bindLogs, criarStageInfo, fetchProviders };
 }());

@@ -340,6 +340,37 @@ def retry_auto_item(batch_id: str, item_id: str) -> dict[str, str]:
     return {"status": "queued"}
 
 
+@router.post("/api/generation-batches/{batch_id}/items/{item_id}/stop", status_code=202)
+def stop_auto_item(batch_id: str, item_id: str) -> dict[str, str]:
+    """Stop a channel still being prepared (no Turbo job yet). The worker notices on its
+    next _save() call, since that UPDATE only matches state='processing'; clearing
+    lease_owner here also stops process_next_item's own failure handler from reviving it."""
+    m = main_module()
+    with m.database() as db:
+        cursor = db.execute(
+            "UPDATE generation_batch_items SET state='failed', stage='stopped', error='Parado pelo usuário.', "
+            "lease_owner=NULL, lease_until=NULL, updated_at=? WHERE id=? AND batch_id=? AND state IN ('queued', 'processing')",
+            (m.now(), item_id, batch_id),
+        )
+        if cursor.rowcount != 1:
+            raise HTTPException(status_code=409, detail="Apenas um canal em preparação pode ser parado.")
+    return {"status": "failed"}
+
+
+@router.delete("/api/generation-batches/{batch_id}/items/{item_id}", status_code=202)
+def delete_auto_item(batch_id: str, item_id: str) -> dict[str, str]:
+    m = main_module()
+    with m.database() as db:
+        cursor = db.execute(
+            "UPDATE generation_batch_items SET state='deleted', updated_at=? "
+            "WHERE id=? AND batch_id=? AND state IN ('failed', 'paused', 'reconciliation_required')",
+            (m.now(), item_id, batch_id),
+        )
+        if cursor.rowcount != 1:
+            raise HTTPException(status_code=409, detail="Apenas um canal pausado ou com falha pode ser excluído.")
+    return {"status": "deleted"}
+
+
 @router.post("/api/generation-batches/{batch_id}/items/{item_id}/regenerate-script", status_code=202)
 def regenerate_paused_script(batch_id: str, item_id: str) -> dict[str, str]:
     """Explicitly replace a rejected script and resume the same channel pipeline."""
