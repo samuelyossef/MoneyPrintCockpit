@@ -195,7 +195,19 @@ async def retry_job(job_id: str) -> dict[str, Any]:
                        (row["state"], row["turbo_task_id"], row["error"], m.now(), job_id))
         raise
     with m.database() as db:
-        db.execute("UPDATE video_jobs SET turbo_task_id=?, request_json=?, state='queued', progress=0, last_observed_progress=0, progress_updated_at=?, error=NULL, failed_stage=NULL, interruption_reason=NULL, updated_at=? WHERE id=?", (task_id, json.dumps(request), m.now(), m.now(), job_id))
+        finalized = db.execute(
+            "UPDATE video_jobs SET turbo_task_id=?, request_json=?, state='queued', progress=0, last_observed_progress=0, progress_updated_at=?, error=NULL, failed_stage=NULL, interruption_reason=NULL, updated_at=? "
+            "WHERE id=? AND state='queued' AND turbo_task_id IS NULL",
+            (task_id, json.dumps(request), m.now(), m.now(), job_id),
+        ).rowcount
+    if not finalized:
+        # The user stopped the job while Turbo was answering: keep the stop and cancel the render it just started.
+        try:
+            await m.turbo_request("DELETE", f"/api/v1/tasks/{task_id}")
+        except HTTPException:
+            pass
+        raise HTTPException(status_code=409, detail="O trabalho foi parado enquanto era repetido.")
+    with m.database() as db:
         if row["generation_item_id"]:
             db.execute("UPDATE generation_quality SET state='pending', report_json='{}', updated_at=? WHERE item_id=? AND job_id=?", (m.now(), row["generation_item_id"], job_id))
         result = m.row_as_job(db.execute("SELECT * FROM video_jobs WHERE id=?", (job_id,)).fetchone(), db)

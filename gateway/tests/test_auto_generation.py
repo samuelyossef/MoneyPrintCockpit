@@ -422,6 +422,27 @@ class AutoGenerationTests(unittest.TestCase):
             row = db.execute("SELECT state, turbo_task_id, error FROM video_jobs WHERE id='job'").fetchone()
         self.assertEqual((row["state"], row["turbo_task_id"], row["error"]), ("failed", "task-2", "falhou"))
 
+    def test_stop_during_retry_submit_wins_and_cancels_the_new_render(self):
+        self._rendering_item(job_state="failed")
+        calls = []
+
+        async def fake_turbo(method, path, **_kwargs):
+            calls.append((method, path))
+            if method == "POST":
+                await main.cancel_job("job")  # the user clicks Parar while Turbo is answering
+                return type("Response", (), {"json": lambda self: {"data": {"task_id": "task-3"}}})()
+            return type("Response", (), {"json": lambda self: {"data": {}}})()
+
+        with patch.object(main, "turbo_request", new=fake_turbo), self.assertRaises(HTTPException) as raised:
+            asyncio.run(main.retry_job("job"))
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertIn(("DELETE", "/api/v1/tasks/task-3"), calls)
+        with main.database() as db:
+            job = db.execute("SELECT state, turbo_task_id FROM video_jobs WHERE id='job'").fetchone()
+            quality = db.execute("SELECT state FROM generation_quality WHERE job_id='job'").fetchone()
+        self.assertEqual((job["state"], job["turbo_task_id"]), ("interrupted", None))
+        self.assertNotEqual(quality["state"], "pending")
+
     def test_derived_short_file_is_read_locally_not_from_turbo(self):
         clip = main.DATA_DIR / "derived_shorts" / "short" / "clip.mp4"
         clip.parent.mkdir(parents=True)
