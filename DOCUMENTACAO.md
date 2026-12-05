@@ -1,314 +1,281 @@
-# 📚 Documentação Técnica e Funcional — Moneyprint / Lattice Cockpit
+# MoneyPrinter Cockpit
 
-Documentação completa da interface frontend do **Moneyprint / Lattice Cockpit**, abrangendo arquitetura, guia de execução, catálogo de telas, design system, gerenciamento de dados e instruções para integração com backend real.
+Documentação da aplicação local que gera, revisa e publica vídeos pelo MoneyPrinterTurbo. Versão 1.2.0.
 
----
+Esta é a documentação do produto em execução. O modo `npm run static` abre só o protótipo visual: não chama a API e não gera vídeo.
 
-## 📑 Sumário
+## O que a aplicação faz
 
-1. [Visão Geral](#1-visão-geral)
-2. [Estrutura do Projeto](#2-estrutura-do-projeto)
-3. [Instalação e Execução Local](#3-instalação-e-execução-local)
-4. [Mapeamento Completo de Módulos e Telas](#4-mapeamento-completo-de-módulos-e-telas)
-   - [4.1 Moneyprint Cockpit (Aplicação Principal)](#41-moneyprint-cockpit-aplicação-principal)
-   - [4.2 Lattice Desktop App (React)](#42-lattice-desktop-app-react)
-   - [4.3 Lattice Admin Suite](#43-lattice-admin-suite)
-5. [Design System & Estilização](#5-design-system--estilização)
-   - [5.1 Tokens de Cores (Claro & Escuro)](#51-tokens-de-cores-claro--escuro)
-   - [5.2 Tipografia](#52-tipografia)
-   - [5.3 Componentes de UI](#53-componentes-de-ui)
-6. [Arquitetura de Dados e Estado Frontend](#6-arquitetura-de-dados-e-estado-frontend)
-7. [Guia de Integração com Backend Real](#7-guia-de-integração-com-backend-real)
-8. [Guia de Deploy para Produção](#8-guia-de-deploy-para-produção)
-9. [Solução de Problemas (FAQ)](#9-solução-de-problemas-faq)
+O cockpit é uma interface local para o trabalho diário de canais de YouTube e TikTok:
 
----
+- criar Short ou vídeo longo a partir do perfil de um canal;
+- acompanhar trabalhos, revisão, biblioteca e publicação;
+- conectar canais e autorizar, por canal do YouTube, uma grade de publicação automática;
+- consultar crescimento (metas YPP, oportunidade e planejamento) e resultados dos canais.
 
-## 1. Visão Geral
+O cockpit é uma aplicação local sem autenticação de usuário. Não há login, cadastro público, organizações, planos, faturas nem painel de assinantes.
 
-O **Moneyprint / Lattice Cockpit** é uma suíte administrativa e estúdio de criação para geração automatizada de vídeos curtos (Shorts, Reels, TikTok) e horizontais através de Inteligência Artificial.
+## Como subir
 
-A plataforma integra em uma interface moderna e minimalista:
-- **Pipeline de Vídeo com IA**: Geração de roteiro, narração com voz sintética, busca de filmagens stock, legendagem automática e renderização HD.
-- **Gestão de Canais & Automação**: Conexão e monitoramento de contas no YouTube Shorts e TikTok.
-- **Analytics & Custos**: Acompanhamento de visualizações, inscritos, receita e custos de tokens de IA.
-- **Lattice Admin**: Painel SaaS com métricas de usuários, assinantes, planos e faturamento.
+Pré-requisitos: Docker Desktop em execução e PowerShell.
 
----
-
-## 2. Estrutura do Projeto
-
-```text
-Moneyprint layout/
-│
-├── index.html                  # Ponto de entrada padrão do servidor (Cockpit)
-├── Cockpit.html                # Aplicação SPA principal do Moneyprint Cockpit
-├── server.js                   # Servidor HTTP nativo em Node.js (Zero dependências)
-├── package.json                # Manifesto com scripts npm start e dev
-├── iniciar.bat                 # Script de inicialização rápida para Windows (1 clique)
-├── README.md                   # Instruções rápidas de uso
-├── DOCUMENTACAO.md             # Esta documentação completa
-├── Documentação Cockpit.md    # Especificação funcional original
-│
-├── shared/                     # Recursos compartilhados do Cockpit e Admin
-│   ├── shell.css               # Design system base, grid, sidebar, topbar e reset
-│   ├── cockpit.css             # Estilos específicos dos componentes do Cockpit
-│   ├── shell.js                # Renderizador da sidebar/topbar das páginas Admin
-│   ├── cockpit-app.js          # Roteamento SPA, inicialização, drawer e eventos globais
-│   ├── cockpit-views.js        # Templates de renderização de todas as telas do Cockpit
-│   ├── cockpit-data.js         # Estado inicial, mocks de canais, vídeos e métricas
-│   ├── image-slot.js           # Gerenciamento de slots e placeholders de imagens
-│   └── users.js                # Dados de mock para a tabela de usuários
-│
-├── lattice-app/                # Aplicação desktop reativa (React + Babel UMD)
-│   ├── Lattice.html            # Ponto de entrada da aplicação Lattice Desktop
-│   ├── app.jsx                 # Componente raiz e orquestrador de estado
-│   ├── artifact-panel.jsx      # Painel de inspeção de artefatos e código
-│   ├── composer.jsx            # Barra de prompt e comandos de IA
-│   ├── connectors.jsx          # Conectores de APIs e serviços externos
-│   ├── extras.jsx              # Utilitários visuais e microinterações
-│   ├── i18n.jsx                # Sistema de internacionalização (PT/EN)
-│   ├── modals.jsx              # Caixas de diálogo modais
-│   ├── primitives.jsx          # Componentes atômicos (Button, Input, Badge, etc.)
-│   ├── skills.jsx              # Habilidades e agentes de automação
-│   ├── tweaks-panel.jsx        # Painel de ajustes finos de parâmetros de IA
-│   └── views.jsx               # Telas do editor de agentes e automações
-│
-├── screens/ & screenshots/     # Imagens e referências visuais
-└── scraps/                     # Rascunhos e protótipos visuais
+```powershell
+.\setup.ps1
+docker compose up -d --build --wait
 ```
 
----
+`setup.ps1` cria `runtime/secrets/mpt_api_key.txt` e `runtime/moneyprinter/config.toml`. Chaves de Moonshot/Kimi, Pexels e Upload-Post podem ficar em branco e ser preenchidas depois. Os valores de exemplo estão em `.env.example`. Não coloque segredos no navegador nem no repositório.
 
-## 3. Instalação e Execução Local
+O setup também grava em `.env` senhas locais aleatórias para o PostgreSQL e o armazenamento S3 do Growth OS (o arquivo fica fora do versionamento e é lido automaticamente pelo Docker Compose; valores já presentes são preservados). Se o volume do PostgreSQL já existir de uma instalação anterior, a senha nova é aplicada em serviço com `ALTER USER`, sem recriar o volume e sem perder dados; serviços em execução são recriados para enxergar a senha nova. Para trocar a senha manualmente a qualquer momento, rode `.\setup.ps1 -RotateGrowthPassword`.
 
-### Pré-requisitos
-- **Navegador Moderno**: Google Chrome, Microsoft Edge, Brave, Firefox ou Safari.
-- **Node.js** (opcional, recomendado): versão 18+ instalada.
+Abra [http://127.0.0.1:3000/](http://127.0.0.1:3000/). O cockpit abre diretamente, sem tela de login.
 
-### Método 1: Windows (Atalho com 1 Clique)
-1. Dê um duplo clique no arquivo `iniciar.bat`.
-2. O prompt de comando iniciará o servidor e seu navegador padrão abrirá automaticamente em `http://localhost:3000`.
+| Comando | Efeito |
+| --- | --- |
+| `npm start` | `docker compose up -d --wait` |
+| `npm run static` | `node server.js`, apenas o protótipo |
+| `.\iniciar-nativo.ps1 [-MptDir <pasta>]` | modo nativo, sem Docker (veja abaixo) |
+| `docker compose ps` | estado dos serviços |
+| `docker compose logs cockpit-operator --tail 100` | log do agendador |
 
-### Método 2: Via Terminal (Node / NPM)
-```bash
-# Iniciar o servidor HTTP nativo
-npm start
+### Modo nativo (sem Docker)
 
-# Ou diretamente:
-node server.js
-```
-Acesse no seu navegador: **`http://localhost:3000`**
+O modo nativo roda o gateway, o worker de geração, o operador e o MoneyPrinterTurbo como processos locais. O Growth OS (PostgreSQL, Temporal, RustFS, Redis) não sobe, e as telas dele mostram "indisponível".
 
-### Método 3: Abertura Direta (Sem Servidor)
-Como a aplicação utiliza arquivos HTML, CSS e JavaScript estáticos, você pode clicar duas vezes em qualquer arquivo `.html` (como `index.html` ou `Cockpit.html`) diretamente no Windows Explorer para abrir no navegador.
+Pré-requisitos:
+- Python 3.11 ou mais novo, com `pip install -r gateway/requirements.txt`.
+- FFmpeg no PATH. O `ffprobe` não é preciso para o gateway.
+- Um clone do MoneyPrinterTurbo na tag `v1.3.7`, com as dependências dele instaladas. Se existir `.venv` dentro do clone, o iniciador usa esse Python.
+- No ambiente do Turbo, `edge-tts` 7.3.1 (`pip install "edge-tts==7.3.1"`). A 7.2.7, fixada pela tag `v1.3.7`, recebe 403 da Microsoft, e o vídeo falha na narração com "failed to synthesize audio". A 7.4.x removeu o `edge_tts.srt_composer`, que o Turbo importa, e ele nem inicia.
+- `.\setup.ps1 -Native` já executado. O `-Native` pula a parte do Docker e do Growth OS, e o Docker não precisa estar instalado.
 
----
-
-## 4. Mapeamento Completo de Módulos e Telas
-
-### 4.1 Moneyprint Cockpit (Aplicação Principal)
-Acesso: `http://localhost:3000/` ou `http://localhost:3000/Cockpit.html`
-
-O Cockpit funciona como uma SPA (*Single Page Application*) controlada por hash navigation:
-
-| Rota / Hash | Nome da Tela | Descrição |
-| :--- | :--- | :--- |
-| `#/overview` | **Visão Geral** | Dashboard inicial com grade de vídeos gerados, filtros por canal, formato (vertical/horizontal), busca textual, seleção múltipla e ações de download/publicação. |
-| `#/gerador` | **Gerador de Vídeo** | Estúdio de criação HD: tópico do vídeo, seleção de canal, roteiro customizado, vozes sintéticas, proporção (9:16, 16:9, 1:1), monitor em tempo real do pipeline e preview player. |
-| `#/youtube` | **YouTube Shorts** | Interface especializada para Shorts automatizados: motor de renderização Turbo, agendamento de postagem no YouTube Studio e publicação rápida de vídeos da biblioteca. |
-| `#/clientes` | **Canais** | Gestão de contas conectadas (YouTube Shorts, YouTube Horizontal e TikTok), total de seguidores, views acumuladas, histórico de publicações e auditoria. |
-| `#/custos` | **Analytics** | Indicadores de performance, gráficos de evolução de views, comparativo YouTube vs. TikTok e ranking de receita dos canais. |
-| `#/notificacoes` | **Notificações** | Central de alertas sobre status de renderização, saldo de créditos em provedores de IA e avisos de sistema. |
-| `#/logs` | **Logs e Traces** | Console de observabilidade com busca e filtragem por severidade (INFO, WARN, ERROR) e inspeção via drawer lateral. |
-| `#/config` | **Configurações** | Abas para configuração de chaves de API, modelos de IA (OpenAI, Anthropic, Gemini), provedores de voz e padrões de vídeo. |
-
----
-
-### 4.2 Lattice Desktop App (React)
-Acesso: `http://localhost:3000/lattice-app/Lattice.html`
-
-Aplicação desktop completa desenvolvida em React 18 (executado via Babel Standalone UMD, sem necessidade de build complexo):
-- **Composer**: Interface de comandos e prompt com sugestões inteligentes.
-- **Artifact Panel**: Visualizador interativo de artefatos gerados (código, previews e dados).
-- **Tweaks Panel**: Controle em tempo real de hiperparâmetros de geração (temperatura, estilo, resolução).
-- **Connectors**: Gerenciador de integrações e APIs externas.
-
----
-
-### 4.3 Lattice Admin Suite
-Conjunto de telas administrativas tradicionais para gestão de plataforma SaaS:
-
-- **Activity** (`Activity.html`): Gráficos de atividade, tendências e registros em tempo real.
-- **Users** (`Users.html`): Tabela interativa com busca, filtros de status (Ativo, Pendente, Suspenso), edição e atribuição de funções (Admin, Editor, Viewer).
-- **Subscribers** (`Subscribers.html`): Gestão de assinantes de planos pagos e renovações.
-- **Plans & Invoices** (`Plans.html`, `Invoices.html`): Catálogo de precificação e faturas emitidas com comprovantes.
-- **Autenticação** (`Login.html`, `Signup.html`): Telas de login e cadastro prontas para integração com provedores OAuth ou JWT.
-
----
-
-## 5. Design System & Estilização
-
-A interface adota uma estética *editorial premium* baseada em design minimalista contemporâneo (combinação de bordas sutis, tipografia precisa, contrastes limpos e suporte nativo a temas Claro e Escuro).
-
-### 5.1 Tokens de Cores (CSS Custom Properties)
-
-As variáveis estão centralizadas em `shared/shell.css` e `shared/cockpit.css`:
-
-```css
-:root {
-  /* Cores de Acento */
-  --accent: #2563eb;          /* Azul primário */
-  --accent-soft: rgba(37, 99, 235, 0.12);
-  --accent-ink: #1d4ed8;
-
-  /* Modo Claro */
-  --bg: #ffffff;
-  --surface: #ffffff;
-  --rail: #ffffff;
-  --rail-2: #f3f4f6;
-  --border: #e5e7eb;
-  --border-strong: #d1d5db;
-  --ink: #111827;            /* Texto principal */
-  --ink-2: #1f2937;          /* Texto secundário */
-  --muted: #6b7280;          /* Texto atenuado */
-
-  /* Estados */
-  --ok: #16a34a;             /* Sucesso / Online */
-  --warn: #d97706;           /* Alerta */
-  --err: #ef4444;            /* Erro */
-}
-
-/* Modo Escuro (Ativado via data-theme="dark") */
-html[data-theme="dark"] {
-  --bg: #09090b;
-  --surface: #18181b;
-  --rail: #09090b;
-  --rail-2: #1f1f23;
-  --border: #27272a;
-  --border-strong: #3f3f46;
-  --ink: #ffffff;
-  --ink-2: #f4f4f5;
-  --muted: #a1a1aa;
-}
+```powershell
+.\setup.ps1 -Native
+git clone --branch v1.3.7 https://github.com/harry0703/MoneyPrinterTurbo.git runtime\MoneyPrinterTurbo
+.\iniciar-nativo.ps1
 ```
 
-### 5.2 Tipografia
+Sem `-MptDir` (nem a variável `MPT_DIR`), o iniciador usa `runtime\MoneyPrinterTurbo`. Não deixe o clone numa pasta temporária: a limpeza do Windows apaga arquivos do `.venv`, e o Turbo para de iniciar com `No module named ...`.
 
-Três famílias tipográficas selecionadas para diferentes funções:
-- **Inter** (`var(--font-sans)`): Utilizada em títulos, rótulos, botões e corpo do texto.
-- **JetBrains Mono** (`var(--font-mono)`): Utilizada em métricas numéricas, IDs, status de pipelines e logs.
-- **Instrument Serif** (`var(--font-serif)`): Utilizada em destaques e branding editorial.
+O que o iniciador faz:
+- Grava `<MptDir>\config.toml` a partir de `runtime\moneyprinter\config.toml`, sem Redis e escutando só em `127.0.0.1`.
+- Abre `http://127.0.0.1:3000`.
+- Ao fechar (Ctrl+C), para os quatro processos.
 
----
+Os materiais curados ficam em `<MptDir>\storage\local_videos\curated`, porque o Turbo só aceita material local dentro dessa pasta.
 
-## 6. Arquitetura de Dados e Estado Frontend
+Não há reinício automático: se um processo cair, rode o iniciador de novo.
 
-Os dados da aplicação são gerenciados através de objetos reativos no arquivo `shared/cockpit-data.js`:
+Readiness: `GET /api/health/ready`. Liveness: `GET /api/health/live`. A versão sai em `GET /api/version` e no campo `version` da readiness.
 
-```javascript
-// Exemplo de canais configurados
-window.CK = {
-  canais: [
-    { id: "c1", nome: "Curiosidades Rápidas", rede: "yt_shorts", inscritos: 142000, ... },
-    { id: "c2", nome: "Fatos Históricos", rede: "yt_shorts", inscritos: 89000, ... },
-    ...
-  ],
-  videos: [ ... ],
-  notificacoes: [ ... ],
-  logs: [ ... ]
-};
+## Serviços
+
+| Serviço | Função |
+| --- | --- |
+| `cockpit-api` | API e interface em `127.0.0.1:3000` |
+| `cockpit-operator` | Publicação automática na grade configurada |
+| `cockpit-generation-worker` | Processamento da fila de geração |
+| `moneyprinterturbo` | Roteiro, voz, materiais e render |
+| `redis` | Fila do Turbo e stream de eventos do Growth OS |
+| `postgresql` | Domínio do Growth OS em `127.0.0.1:5433` |
+| `temporal` | Workflows duráveis em `127.0.0.1:7233` |
+| `rustfs` | Armazenamento S3 compatível persistente do Growth OS |
+| `growth-worker` | Planejamento |
+| `growth-outbox` | Publicação at-least-once dos eventos no Redis |
+
+O Growth OS usa RustFS 1.0.4 como armazenamento S3 compatível em volume persistente. A API e o console do armazenamento não são expostos em portas do host.
+
+PostgreSQL e Temporal só escutam em `127.0.0.1`. As senhas do PostgreSQL e do armazenamento S3 são geradas aleatoriamente pelo `setup.ps1` em `.env`; os defaults de desenvolvimento (ex.: `moneyprinter-local`) permanecem no `compose.yaml` apenas como fallback para rodar sem setup e não devem ser usados fora da máquina local.
+
+## Acesso local
+
+O Cockpit não possui autenticação de usuário. Não há login, cadastro, cookie de sessão ou credencial de administrador. A API e a interface são publicadas exclusivamente em `127.0.0.1:3000`.
+
+O gateway também recusa requisições cujo `Host` (e, nas escritas, `Origin`) não seja `localhost`, `127.0.0.1` ou `::1`. Isso bloqueia ataques de DNS rebinding, em que uma página externa tenta ler o token CSRF pela porta local. Para acessar por outro nome, liste-o em `COCKPIT_ALLOWED_HOSTS`, separado por vírgulas.
+
+Na inicialização, o frontend obtém em `GET /api/runtime/bootstrap` um token CSRF interno, persistido em `runtime/secrets/csrf_token`. O navegador precisa enviá-lo no header `X-CSRF-Token` em operações `POST`, `PUT`, `PATCH` e `DELETE`. Essa verificação continua impedindo que outro site use o navegador local para alterar ou publicar conteúdo por meio do Cockpit.
+
+A autorização externa de YouTube e TikTok continua separada: o operador ainda precisa autorizar cada conta de canal no serviço correspondente.
+
+> Não exponha a porta 3000 à LAN, à internet ou a um proxy sem adicionar uma camada de autenticação.
+
+## Estrutura do código
+
+- `gateway/main.py` — configuração, modelos de entrada, montagem da aplicação FastAPI e um facade que re-exporta os serviços. `gateway.main` continua sendo o namespace compartilhado: workers (`cockpit-operator`, `cockpit-generation-worker`) e testes usam esse módulo diretamente.
+- `gateway/services/` — serviços de domínio por área: `util` (tempo), `db` (SQLite e schema), `runtime` (bootstrap e token CSRF), `observability` (notificações/eventos), `projects`, `turbo` (cliente do MoneyPrinterTurbo), `jobs`, `settings` (defaults, provedores e LLM), `scripts`, `assistant`, `channels` (perfis, credenciais e publicação) e `agents` (estratégia, analytics e operadores). Cada módulo acessa o restante por `gateway.main`, no mesmo padrão de `gateway/auto_generation.py`.
+- `gateway/routers/` — rotas HTTP por área: `system` (saúde, versão, status, logs, notificações), `runtime` (bootstrap local), `projects`, `settings`, `jobs`, `assistant`, `scripts`, `channels` e `agents`. Cada módulo expõe um `APIRouter` e acessa os serviços por `gateway.main`, no mesmo padrão de `gateway/auto_generation.py`.
+- `gateway/growth/` — domínio do Growth OS (PostgreSQL, Temporal, outbox).
+- `gateway/auto_generation.py` — preparação durável e revisão editorial antes do render.
+- `lattice-app/` — protótipo visual congelado; sem build e fora do produto (veja o README do diretório).
+- `scraps/`, `screenshots/`, `uploads/`, `screens/`, `graphify-out/`, `.playwright-cli/` — artefatos locais de desenvolvimento, ignorados pelo git.
+
+Testes do gateway: `pip install -r gateway/requirements.txt -r gateway/requirements-dev.txt` e `python -m pytest gateway/tests`. O CI (`.github/workflows/ci.yml`) roda esses testes e o `npm run version:check` a cada push e pull request.
+
+## Interface
+
+O menu principal segue o trabalho diário:
+
+| Tela | Uso |
+| --- | --- |
+| Início | Painel do dia |
+| Criar | Escolha o canal e depois Short ou vídeo longo. O perfil do canal preenche os parâmetros. Ajustes desta geração ficam em Opções avançadas |
+| Produções | Trabalhos, revisão, biblioteca e publicação |
+| Canais | Contas conectadas, perfil e automação |
+| Crescimento | Estratégia, agentes e Growth OS |
+| Resultados | Métricas dos canais e dos vídeos publicados |
+
+Chat, notificações, configurações e logs ficam fora desse menu: o chat abre pelo botão Chat; notificações, configurações e logs ficam no topo.
+
+Rascunhos de criação são guardados no navegador por canal e formato. Na primeira abertura de um canal, um rascunho antigo compatível é recuperado sem apagar a cópia original.
+
+O tema claro/escuro fica no `localStorage`.
+
+Arquivos HTML de atividade, usuários, planos e faturas continuam no repositório como páginas estáticas antigas. Eles não fazem parte do cockpit em Docker e não têm API de billing. As antigas páginas de login e cadastro foram removidas.
+
+## Geração
+
+O Turbo baixa até três materiais em paralelo, reutiliza um cache local de 10 GB por 14 dias e consulta Pexels, Pixabay e Coverr nessa ordem quando um provedor não devolve um clipe válido. `MATERIAL_*` em `.env.example` ajusta esses limites. O encoder final é `libx264`.
+
+Roteiros recebem orientação de abertura, progressão, exemplos, conclusão e texto próprio para narração. Uma reprovação editorial permite uma tentativa automática de correção. Roteiros enviados ou revisados manualmente continuam sob controle de quem opera. O painel mostra duração estimada, quantidade de palavras e frases longas. Essas estimativas não substituem a duração medida no áudio.
+
+### Origem das cenas
+
+A origem vale por vídeo e é escolhida no Criar, no chat, no perfil do canal ou em Configurações, nessa ordem de prioridade.
+
+| Origem | O que acontece em cada cena |
+| --- | --- |
+| Pexels, Pixabay ou Coverr | Busca no banco escolhido e, se ele não trouxer cena que sirva, nos outros com chave. Sem cena aprovada, a geração pausa para escolha manual. |
+| Imagens ou vídeos gerados por IA | Todas as cenas vêm da função Imagem ou Vídeo. |
+| Banco + imagens de IA, Banco + vídeos de IA | Banco primeiro. A IA gera a cena quando nenhum material do banco é aprovado, inclusive sem chave de banco. |
+
+Nas origens mistas, "Quando usar IA" define as cenas que a IA gera antes de consultar o banco:
+- **Só quando o banco não tiver cena boa** (padrão): nenhuma.
+- **O agente escolhe:** o modelo de Texto indica os trechos que um banco de filmagens reais dificilmente mostra, como conceitos abstratos, dados, processos internos e cenas históricas ou hipotéticas.
+- **Proporção fixa:** a porcentagem configurada, distribuída ao longo do vídeo a partir da abertura.
+
+Nos três critérios, a IA continua sendo a reserva das demais cenas. Toda cena gerada passa pelo mesmo juiz de visão do banco. Uma imagem reprovada ganha uma segunda tentativa com o motivo da reprovação. Um vídeo de IA tem uma tentativa só, porque é cobrado por segundo. "Máximo de clipes de vídeo de IA por vídeo" (padrão 20) limita esse gasto: só IA em vídeo é recusado antes de começar quando a duração pode passar do limite, e o misto para de gerar ao atingi-lo e pausa a cena para escolha manual.
+
+### Curadoria e revisão
+
+A curadoria compara até cinco candidatos por cena. Até três cenas são avaliadas ao mesmo tempo. Downloads preferem a versão Full HD disponível. A revisão final mede o áudio com FFmpeg e bloqueia pico de -40 dB ou menos e silêncios acima de quatro segundos. Essa medição não transcreve a voz nem comprova pronúncia.
+
+Trabalhos antigos são considerados parados depois de 45 minutos (Short), 180 minutos (vídeo longo) ou 360 minutos na fila. Esses prazos vêm de `SHORT_STALE_MINUTES`, `LONG_STALE_MINUTES` e `QUEUE_STALE_MINUTES`.
+
+## Publicação
+
+Publicar continua sendo uma ação explícita, exceto nos canais do YouTube com operador autorizado.
+
+Em Crescimento, no operador de cada canal do YouTube, a autorização começa desligada. Quando ligada, a grade define dias, horário e fuso IANA. O serviço `cockpit-operator` gera o vídeo, confere arquivo e metadados, envia ao YouTube como privado com `publishAt` e reconcilia a publicação pública. TikTok e canais sem autorização permanecem em revisão. Falha pausa o operador e aparece em Agentes e Notificações. Salvar o operador de novo, depois de corrigir a causa, limpa a pausa. Um envio de resultado incerto precisa ser conferido no YouTube antes de nova tentativa.
+
+## Growth OS
+
+A base local do Growth OS usa PostgreSQL 16, Temporal e Redis Streams. A tela calcula o gap YPP só com métricas orgânicas qualificadas, produz um Opportunity Score explicável e inicia um workflow de planejamento. A publicação desse fluxo permanece em revisão humana.
+
+Rotas novas usam o prefixo `/api/v1/growth`:
+
+- `GET /api/v1/growth/health`
+- `POST /api/v1/growth/goals/evaluate`
+- `POST /api/v1/growth/opportunities/score`
+- `POST /api/v1/growth/workflows`
+- `GET /api/v1/growth/workflows/{workflow_id}`
+
+As rotas anteriores, sob `/api`, continuam ativas.
+
+Diagnóstico:
+
+```powershell
+docker compose ps
+docker compose logs growth-worker growth-outbox --tail 100
+docker compose exec -T redis redis-cli XLEN growth:events
 ```
 
-### Persistência Local
-- O tema (Claro / Escuro) é persistido no `localStorage` sob a chave `lattice-cockpit-theme`.
-- Vídeos recém-gerados através do simulador de pipeline são inseridos na lista de vídeos em memória e passam a aparecer imediatamente na **Visão Geral**.
+## Provedores de IA
 
----
+Em Configurações › Modelos e IA ficam as chaves de cada provedor (uma por provedor) e o **modelo de cada função**. Cada função tem seu próprio provedor e modelo, e a mesma chave serve a todas as funções em que aquele provedor for escolhido.
 
-## 7. Guia de Integração com Backend Real
+| Função | Para que serve | Provedores |
+| --- | --- | --- |
+| Texto | Roteiros, metadados, estratégia, chat e o roteiro do Short no Turbo | Kimi (Moonshot), NVIDIA, OpenRouter |
+| Visão | Julgar as cenas na curadoria e revisar vídeos prontos. Sem escolha, usa o modelo de Texto | NVIDIA, OpenRouter |
+| Imagem | Origens "Imagens geradas por IA" e "Banco + imagens de IA", e miniaturas. Sem escolha, usa NVIDIA FLUX.1 Schnell | NVIDIA, OpenRouter |
+| Vídeo | Origens "Vídeos gerados por IA" e "Banco + vídeos de IA". Desativado até ser escolhido | OpenRouter |
 
-Para transformar o protótipo frontend em uma plataforma de produção conectada a um backend (por exemplo, Python FastAPI / Node.js Express / NestJS), siga estes passos:
+No OpenRouter, a geração de vídeo é assíncrona: o app envia o pedido, acompanha o andamento a cada 10 s por até 10 minutos e baixa o MP4. Cada clipe é cobrado por segundo. Reinicie o Turbo depois de trocar o modelo de Texto.
 
-### 1. Endpoint de Geração de Vídeos
-No arquivo `shared/cockpit-views.js` (função `gerador`), substitua a chamada do timer simulado pela chamada à sua API:
+As listas de modelos da NVIDIA e do OpenRouter vêm da API de cada provedor toda vez que Configurações abre. Só aparecem os modelos oferecidos naquele momento. Se o modelo salvo for retirado, a tela avisa para escolher outro.
 
-```javascript
-async function handleGenerateVideo(payload) {
-  // Exemplo de envio para o backend Python/MoneyPrinter
-  const response = await fetch('/api/v1/videos/generate', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      topic: payload.topic,
-      channel_id: payload.channelId,
-      voice: payload.voice,
-      aspect_ratio: payload.aspectRatio,
-      subtitle_style: payload.subtitleStyle
-    })
-  });
-  const data = await response.json();
-  return data.job_id;
-}
-```
+No OpenRouter:
+- A chave é conferida em `GET /api/v1/key`, que não gasta créditos.
+- O padrão é `openrouter/auto`, o roteador do próprio OpenRouter.
+- A lista mostra só modelos que respondem com texto. "· imagem" marca os que aceitam imagem. A curadoria visual exige um desses.
 
-### 2. Acompanhamento de Pipeline via WebSocket / SSE
-Substitua os intervalos de simulação de etapas por um `EventSource` ou conexão WebSocket para refletir o status real do FFmpeg e Whisper:
+## Assistente
 
-```javascript
-const sse = new EventSource(`/api/v1/jobs/${jobId}/events`);
-sse.onmessage = (event) => {
-  const step = JSON.parse(event.data);
-  // Atualiza a barra de progresso e as etapas na interface
-  updatePipelineUI(step.stage, step.progress);
-};
-```
+O chat responde em linguagem natural com o provedor de linguagem já configurado no cockpit. Ele consulta canais e trabalhos, calcula metas YPP, pontua oportunidades, inicia um plano durável, gera um roteiro de Short ou coloca um vídeo na fila. Pedido incompleto vira pergunta de esclarecimento. A conversa não publica nem aprova conteúdo.
 
----
+Para pedir um vídeo, diga o tema e se é Short ou vídeo longo. Opcionalmente, diga também:
+- a duração: Short de 60, 75 ou 90 s; longo de 5, 8, 10 ou 15 min. O padrão é 75 s ou 8 min.
+- a origem das cenas: banco de filmagens, imagens ou vídeos gerados por IA, ou banco com imagens ou vídeos de IA. O padrão é o do canal ou das Configurações.
+- com banco e IA, quando a IA entra: só nas cenas que o banco não cobrir, nas cenas que o agente escolher ou numa proporção fixa (a porcentagem vem de Configurações). O padrão é o do canal ou das Configurações.
+- o canal.
 
-## 8. Guia de Deploy para Produção
+Sem canal conectado, ou se você disser "sem canal", o vídeo é feito no canal interno **Biblioteca**. Ele não aparece em Canais e nunca é publicado: o vídeo fica em Produções para assistir e baixar. Depois de criar o vídeo, o chat mostra o andamento a cada 5 s e oferece "Assistir" quando o vídeo fica pronto.
 
-### Opção A: Vercel (Recomendado)
-1. Instale a CLI da Vercel ou importe o repositório pelo painel web da Vercel.
-2. Como o projeto é estático com `index.html` na raiz, nenhuma configuração de build é necessária. O deploy será concluído em segundos.
+Perguntas sobre modelos, chaves ou o que falta configurar recebem o estado real das quatro funções, com o botão "Abrir Configurações". Se o provedor de Texto escolhido não tiver chave, o app usa outro que tenha (OpenRouter, NVIDIA ou Moonshot, nessa ordem) e avisa no chat.
 
-### Opção B: Netlify
-1. Conecte o repositório no Netlify.
-2. Defina o **Publish directory** como `.` (raiz).
-3. Conclua o deploy.
+O seletor "Ao pedir um vídeo" escolhe o modo:
+- **Mostrar o plano antes** (padrão): o chat mostra canal, formato e tema e só cria o vídeo depois de uma confirmação ("pode fazer"). O servidor bloqueia a criação sem esse plano.
+- **Criar direto (automático):** o vídeo entra na fila na mesma resposta.
 
-### Opção C: Docker / Nginx
-Crie um arquivo `Dockerfile` simples na raiz:
-```dockerfile
-FROM nginx:alpine
-COPY . /usr/share/nginx/html
-EXPOSE 80
-CMD ["nginx", "-g", "daemon off;"]
-```
-Construa e execute:
-```bash
-docker build -t moneyprint-frontend .
-docker run -d -p 80:80 moneyprint-frontend
-```
+Nos dois modos, o vídeo segue o pipeline e a revisão normais. Reenviar a mesma conversa não cria um lote duplicado.
 
----
+Quando o assistente pergunta em qual canal publicar, os canais conectados aparecem como botões abaixo da pergunta, junto com **Sem canal** (o vídeo fica na Biblioteca). Clicar num botão responde na hora.
 
-## 9. Solução de Problemas (FAQ)
+### Histórico de conversas
 
-#### A página abre em branco ou sem estilos ao abrir o arquivo diretamente?
-Verifique se a pasta `shared/` está no mesmo diretório do arquivo `.html` que você abriu. Para evitar restrições de segurança de CORS em arquivos locais (`file://`), use sempre o servidor embutido executando `iniciar.bat` ou `npm start`.
+Cada conversa do Criar é salva no SQLite do cockpit, mensagem a mensagem. A barra lateral lista as conversas logo abaixo do item **Criar**, da mais recente para a mais antiga. Clicar numa conversa a reabre com o plano, os avisos e o andamento do vídeo, e dá para continuar de onde parou. O título começa como o início da primeira mensagem.
 
-#### Como mudar a porta padrão do servidor?
-Defina a variável de ambiente `PORT` antes de iniciar:
-```bash
-# Windows PowerShell
-$env:PORT="8080"; npm start
+Cada linha da lista tem três ações:
+- **Renomear:** troca o título (até 120 caracteres).
+- **Arquivar:** tira a conversa da lista principal. "Ver arquivadas" mostra essas conversas e permite desarquivar. Escrever numa conversa arquivada a traz de volta.
+- **Excluir:** apaga a conversa e as mensagens, sem volta. Os vídeos criados nela continuam na Biblioteca.
 
-# Linux / Mac
-PORT=8080 npm start
-```
-Caso a porta 3000 já esteja sendo utilizada por outro programa, o `server.js` detectará automaticamente e subirá na próxima porta livre (3001, 3002, etc.).
+Ao abrir o app, o Criar começa numa conversa nova. O botão "Nova conversa" também começa uma, sem apagar a anterior.
 
----
+## API principal
 
-*Documentação mantida para o projeto Moneyprint Layout / Lattice Cockpit.*
+As rotas locais abaixo não exigem usuário autenticado. Operações de mutação exigem o token CSRF interno; leituras e health checks são diretos. Swagger só aparece com `ENABLE_API_DOCS=1`.
+
+| Área | Rotas |
+| --- | --- |
+| Runtime | `/api/runtime/bootstrap` |
+| Saúde | `/api/health/live`, `/api/health/ready`, `/api/health`, `/api/version`, `/api/status` |
+| Canais | `/api/channels`, conexão YouTube e TikTok, refresh |
+| Trabalhos | criação por projeto, consulta, retry, cancelamento, eventos, artefatos, metadados, aprovação e publicação |
+| Lotes | `/api/generation-batches` e revisão por item |
+| Roteiros | `/api/scripts/short`, `/api/scripts/long`, `/api/scripts/terms` |
+| Operador | `/api/agents/operators` e execução manual por canal |
+| Analytics | `/api/analytics/overview`, `/api/agents/analytics` |
+| Ajustes | `/api/settings/providers`, `/api/settings/generation-defaults` |
+| Assistente | `POST /api/assistant/chat`; histórico em `/api/assistant/conversations` (listar, abrir, renomear ou arquivar com `PATCH`, excluir) |
+| Avisos | `/api/notifications`, `/api/logs` |
+
+O estado operacional do cockpit fica no SQLite em `runtime`. O domínio novo de crescimento fica no PostgreSQL.
+
+## O que não usar como guia
+
+`npm start` não sobe o `server.js`. O servidor Node é somente `npm run static`.
+
+Não há deploy previsto para Vercel, Netlify ou um Nginx com os HTML soltos. A operação suportada é o Docker Compose nesta máquina.
+
+Não existe o fluxo de telas `#/gerador`, `#/youtube` e `#/custos` como menu atual. Essas views antigas, quando ainda existem no código, são alcançadas de dentro de Criar, Produções, Crescimento e Resultados.
+
+## Problemas comuns
+
+**O Cockpit mostra “Não foi possível iniciar o Cockpit local”.** Confirme se o `cockpit-api` está em execução e se `GET /api/runtime/bootstrap` responde. Se o token CSRF mudou, recarregue a página para renovar o bootstrap.
+
+**Uma URL antiga ainda aponta para `/Login.html`.** Esse endereço redireciona para `/` por compatibilidade; não existe mais uma função de login.
+
+**`/api/health/ready` não responde.** Veja `docker compose ps` e o log do `cockpit-api`. A API espera o Turbo e o PostgreSQL saudáveis.
+
+**Geração não anda.** Confira `moneyprinterturbo` e `cockpit-generation-worker`, e se as chaves do provedor de linguagem e do Pexels foram gravadas no setup.

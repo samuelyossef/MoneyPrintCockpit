@@ -3,4 +3,27 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 
+# Local runtime configuration can contain provider credentials.
+.env
+
 yta/
+
+# Local artifacts and drop zones: kept on disk, but never versioned.
+scraps/
+screenshots/
+uploads/
+screens/
+graphify-out/
+.playwright-cli/
+pip-*.log
+pip-*.err
+pytest-*.log
+pytest-*.err
+
+# Root-level throwaway artifacts.
+/.qa-moneyprint-desktop.png
+/.thumbnail
+/Canvas.dc.html
+/Canvas-2.dc.html
+/support.js
+*.bak

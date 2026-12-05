@@ -1,70 +1,40 @@
-# 🚀 Moneyprint — Cockpit Frontend Layout
+# MoneyPrint Cockpit 💸
 
-Protótipo completo e interativo do painel administrativo do **Moneyprint / Lattice Cockpit** para criação e automação de vídeos com IA (YouTube Shorts, TikTok, geração de roteiros, voz e métricas).
+Cockpit local para gerar, revisar e publicar vídeos pelo MoneyPrinterTurbo. A aplicação usa FastAPI, SQLite e Docker. Não há autenticação local, cadastro público, billing, organizações, planos nem usuários simulados.
 
-📖 **[Consulte a Documentação Técnica Completa (DOCUMENTACAO.md)](./DOCUMENTACAO.md)**
+A documentação de uso e de arquitetura está em [DOCUMENTACAO.md](DOCUMENTACAO.md). Este arquivo cobre só como subir e operar a instalação.
 
----
+## Primeiro uso
 
-## 💻 Como Executar
+No PowerShell, com o Docker Desktop aberto:
 
-### Opção 1: Via Dois Cliques (Windows)
-Basta clicar duas vezes no arquivo **`iniciar.bat`**. O servidor será iniciado e abrirá automaticamente no seu navegador padrão.
-
-### Opção 2: Via Node.js / NPM
-No terminal, dentro desta pasta:
-```bash
-npm start
-# ou
-node server.js
-```
-Acesse no navegador: **`http://localhost:3000`**
-
-### Opção 3: Abrir Diretamente no Navegador
-Você também pode abrir diretamente o arquivo **`index.html`** ou **`Cockpit.html`** no seu navegador Google Chrome, Edge, Firefox, etc.
-
----
-
-## 📱 Telas & Módulos Disponíveis
-
-1. **Visão Geral** (`/index.html` ou `/Cockpit.html`): Lista de vídeos recentes, filtros por canal/formato, download MP4, publicação e status.
-2. **Canais** (`/Cockpit.html#clientes`): Gerenciamento de contas conectadas (YouTube, TikTok), métricas de seguidores, vídeos publicados e views.
-3. **Gerador de Vídeo** (`/Cockpit.html#gerador`): Formulário completo com seleção de nicho, voz sintética, proporções (9:16, 16:9, 1:1), pipeline em tempo real e player de pré-visualização.
-4. **YouTube Shorts** (`/Cockpit.html#youtube`): Fluxo dedicado para Shorts com motor Turbo HD e agendamento automático.
-5. **Analytics** (`/Cockpit.html#custos`): Gráficos de desempenho, views no tempo, custos de IA e faturamento.
-6. **Lattice Desktop App** (`/lattice-app/Lattice.html`): Interface rica baseada em componentes React.
-7. **Lattice Admin Pages**:
-   - `Activity.html`
-   - `Users.html`
-   - `Subscribers.html`
-   - `Invoices.html`
-   - `Plans.html`
-   - `Settings.html`
-   - `Login.html` / `Signup.html`
-
-
-
-Na pasta do worktree, com o Docker Desktop aberto:
-
-```bash
-docker compose -p moneyprintlayout restart
+```powershell
+.\setup.ps1
+docker compose up -d --build --wait
 ```
 
-Isso só reinicia os containers, sem reconstruir a imagem. Serve para o caso de travamento, mas não pega mudanças de código.
+O setup grava `runtime/secrets/mpt_api_key.txt`, `runtime/moneyprinter/config.toml` e senhas locais aleatórias para o PostgreSQL e o armazenamento S3 do Growth OS em `.env`, fora do versionamento. Com volume já existente, a senha do PostgreSQL é aplicada em serviço, sem perda de dados (`.\setup.ps1 -RotateGrowthPassword` troca manualmente).
 
-Se você mudou código (`gateway/` ou `shared/`), reconstrua:
+Abra [http://127.0.0.1:3000/](http://127.0.0.1:3000/). O cockpit abre diretamente, sem tela ou credencial de login. A porta fica limitada ao loopback.
 
-```bash
-docker compose -p moneyprintlayout up -d --build --wait
+## Operação
+
+```powershell
+npm start                              # docker compose up -d --wait
+npm run static                         # protótipo visual; sem API nem geração
+docker compose up -d --build --wait
+docker compose ps
+docker compose logs cockpit-api --tail 100
 ```
 
-Para parar tudo e subir do zero:
+Readiness: `GET /api/health/ready`. Liveness: `GET /api/health/live`. As rotas locais não exigem usuário autenticado; mutações da API exigem o token CSRF interno emitido por `GET /api/runtime/bootstrap`. O Swagger fica desligado; use `ENABLE_API_DOCS=1` só para diagnóstico local.
 
-```bash
-docker compose -p moneyprintlayout down
-docker compose -p moneyprintlayout up -d --wait
-```
+Testes do gateway: instale `gateway/requirements.txt` e `gateway/requirements-dev.txt` e rode `python -m pytest gateway/tests`. O CI roda esses testes e o `npm run version:check` a cada push.
 
-O `-p moneyprintlayout` mantém o mesmo nome de projeto que já usei, para não criar containers duplicados. Se o Docker Desktop estiver fechado, abra-o primeiro. Depois acesse `http://localhost:3000`.
+> A API é administrativa e deve permanecer publicada somente em `127.0.0.1`. Não exponha a porta 3000 diretamente à rede sem uma camada de autenticação.
 
-Quer que eu reinicie agora?
+## Versão
+
+`VERSION` é a versão exibida no cockpit e retornada por `GET /api/version`, pela readiness e pelos metadados OpenAPI. `package.json` espelha esse valor. Confira com `npm run version:check`. Para incrementar: `npm run version:bump -- patch` (ou `minor`, `major`, ou uma versão explícita). Registre o resumo em `CHANGELOG.md` e crie a tag `vX.Y.Z` no commit da release.
+
+Versão atual: 1.2.0.

@@ -12,8 +12,9 @@
  */
 (function () {
   // Referências aos módulos de dados (CK) e templates visuais (CKV)
-  const D = window.CK, V = window.CKV;
+  const D = window.CK, V = window.CKV, F = window.CockpitFlow;
   const LS = "lattice-cockpit-v1"; // Chave de persistência no localStorage
+  const safe = value => String(value == null ? "" : value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
 
   /**
    * Mapeamento de todas as telas (Views) do painel
@@ -22,57 +23,38 @@
    * - sub: Descrição ou subtítulo contextual
    * - render: Função de template em `cockpit-views.js` responsável pelo HTML
    */
+  // bar: "center" centers the screen title (Criar); flush: the screen manages its own padding;
+  // mainId: id given to the <main> column; asideLabel: names the inspector column when render() returns one.
   const VIEWS = {
-    overview:  { title: "Visão geral", sub: "Sexta, 4 de setembro · estado da plataforma em tempo real", render: V.overview },
-    clientes:  { title: "Canais", sub: "Contas conectadas, plataformas e métricas de publicação", render: V.canais },
-    usuarios:  { title: "Usuários", sub: "Acesso, papéis e permissões em todas as organizações", render: V.usuarios },
-    logs:      { title: "Logs e traces", sub: "Fluxo de eventos, erros e latência por requisição", render: V.logs },
+    overview:  { title: "Início", sub: "Estado do MoneyPrinter em tempo real", render: V.overview },
+    criar:     { title: "Novo vídeo", sub: "Converse com o assistente para montar e colocar o vídeo na fila", render: F.criar, bar: "center", flush: true, mainId: "assistantChatRoot", asideLabel: "painel de produção" },
+    producoes: { title: "Biblioteca", sub: "Vídeos prontos, em produção e publicados", render: F.producoes, asideLabel: "detalhes do vídeo" },
+    clientes:  { title: "Canais", sub: "Contas, perfis e automação", render: F.canais },
+    resultados: { title: "Resultados", sub: "Métricas dos canais e vídeos publicados", render: F.resultados },
+    logs:      { title: "Sistema", sub: "Visão geral, resultados, jobs, notificações, logs e automação", render: F.sistema },
     notificacoes: { title: "Notificações", sub: "Alertas de geração, provedores e sistema", render: V.notificacoes },
-    billing:   { title: "Receita", sub: "MRR, faturas e planos", render: V.billing },
     custos:    { title: "Analytics", sub: "Desempenho da plataforma e dos canais conectados", render: V.custosIA },
     config:    { title: "Configurações", sub: "Preferências da conta, notificações e integrações", render: V.configuracoes },
     gerador:   { title: "Gerador de Vídeo", sub: "Vídeos longos 16:9 para YouTube", render: V.gerador },
     youtube:   { title: "Shorts", sub: "Vídeos verticais para YouTube Shorts e TikTok", render: V.youtubeShorts },
     agentes:   { title: "Agentes", sub: "Estratégia, analytics, agendamento e operador automático", render: V.agentes },
+    growth:    { title: "Growth OS", sub: "Metas YPP, oportunidade e planejamento durável", render: V.growth },
     jobsWorkers: { title: "Jobs e workers", sub: "Trabalhos na fila, em andamento ou com falha", render: V.jobsWorkers },
   };
 
+  // Navegação reduzida a Criar, Biblioteca, Canais e Configurações — o resto (visão geral,
+  // resultados, jobs, notificações, logs e Growth OS) mora em Sistema, fora do caminho de
+  // quem só quer fazer o vídeo (design: MoneyPrinter Cockpit UI canvas).
   const NAV = {
     super: [
-      { section: "Plataforma", items: [
-        { v: "overview", label: "Visão geral", icon: "grid" },
-        { v: "clientes", label: "Canais", icon: "spark", get count() { return D.CHANNELS.length ? String(D.CHANNELS.length) : ""; } },
+      { section: "Vídeos", items: [
+        { v: "criar", label: "Criar", icon: "spark" },
+        { v: "producoes", label: "Biblioteca", icon: "yt", get count() { return D.PENDING_JOBS && D.PENDING_JOBS.length ? String(D.PENDING_JOBS.length) : ""; } },
+        { v: "clientes", label: "Canais", icon: "users", get count() { return D.CHANNELS.length ? String(D.CHANNELS.length) : ""; } },
       ]},
-      { section: "Pessoas", items: [
-        { v: "notificacoes", label: "Notificações", icon: "bell", count: "4" },
-      ]},
-      { section: "Studio", items: [
-        { v: "gerador", label: "Gerador de Vídeo", icon: "spark" },
-        { v: "youtube", label: "Shorts", icon: "yt" },
-        { v: "agentes", label: "Agentes", icon: "spark" },
-        { v: "custos", label: "Analytics", icon: "activity" },
-      ]},
-      { section: "Observabilidade", items: [
-        { v: "logs", label: "Logs e traces", icon: "logs" },
-        { v: "jobsWorkers", label: "Jobs e workers", icon: "activity", get count() { return D.PENDING_JOBS && D.PENDING_JOBS.length ? String(D.PENDING_JOBS.length) : ""; } },
-      ]},
-      { section: "Conta", items: [
-        { v: "soon:Integrações", label: "Integrações", icon: "grid" },
+      { section: "App", items: [
         { v: "config", label: "Configurações", icon: "settings" },
-      ]},
-    ],
-    org: [
-      { section: "Workspace", items: [
-        { v: "overview", label: "Visão geral", icon: "grid" },
-        { v: "soon:Projetos", label: "Projetos", icon: "building", count: "18" },
-        { v: "soon:Uso", label: "Uso", icon: "activity" },
-      ]},
-      { section: "Pessoas", items: [
-        { v: "notificacoes", label: "Notificações", icon: "bell", count: "4" },
-      ]},
-      { section: "Conta", items: [
-        { v: "logs", label: "Logs", icon: "logs" },
-        { v: "config", label: "Configurações", icon: "settings" },
+        { v: "logs", label: "Sistema", icon: "logs" },
       ]},
     ],
   };
@@ -93,134 +75,198 @@
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19"/>',
     moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/>',
+    auto: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor" stroke="none"/>',
+    pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    archive: '<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>',
+    unarchive: '<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M12 17v-5M9.5 14.5 12 12l2.5 2.5"/>',
+    trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
   };
   const ic = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ""}</svg>`;
 
   /* ── estado ─────────────────────────────────── */
   const saved = (() => { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { return {}; } })();
   const S = Object.assign({
-    view: "overview", persona: "super", org: "all", ws: "AI Platform",
-    period: "30d", env: "Produção", theme: "light", soon: null,
+    view: "criar", persona: "super", org: "all", ws: "AI Platform",
+    period: "30d", env: "Produção", theme: "auto", soon: null, navCollapsed: false, inspectorClosed: {},
   }, saved);
   const save = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} };
-  const scope = () => ({ org: S.org, period: S.period, env: S.env, cfgTab: S.cfgTab });
+  const scope = () => ({ org: S.org, period: S.period, env: S.env, sistemaTab: S.sistemaTab, bibFilter: S.bibFilter, bibSelectedIndex: S.bibSelectedIndex });
+  // Overview, Resultados, Jobs, Notificações, Analytics, Growth OS and Agentes no longer have
+  // their own nav entry: they live as tabs inside Sistema (see F.sistema in cockpit-flow.js).
+  // The old side chat panel is gone: Criar is the chat.
+  const legacyViews = { overview: "logs", resultados: "logs", jobsWorkers: "logs", agentes: "logs", growth: "logs", custos: "logs", notificacoes: "logs", assistant: "criar", crescimento: "logs" };
+  if (legacyViews[S.view]) { S.view = legacyViews[S.view]; save(); }
 
-  document.documentElement.setAttribute("data-theme", S.theme);
+  // S.theme is "auto" (follow the system), "light" or "dark"; the page only ever sees light or dark.
+  const darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
+  const THEME_NAMES = { auto: "automático", light: "claro", dark: "escuro" };
+  const applyTheme = () => document.documentElement.setAttribute("data-theme",
+    S.theme === "dark" || (S.theme === "auto" && darkScheme.matches) ? "dark" : "light");
+  darkScheme.addEventListener("change", () => { if (S.theme === "auto") applyTheme(); });
+  applyTheme();
 
   /* ── sidebar ────────────────────────────────── */
   function renderSidebar() {
     const groups = NAV[S.persona];
-    const who = S.persona === "super" ? ["Avery Chen", "Super Admin · Plataforma", "AC"] : ["Samuel Yossef", "Org Admin · Copyxyz", "SY"];
-    document.getElementById("sidebar-root").innerHTML = `
-      <div class="sb-brand"><span class="brand-label"></span>
-        <button class="icon-btn sb-collapse" id="sbCollapse" aria-label="Recolher menu">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
-      </div>
+    document.getElementById("sidebar-root").innerHTML = `<div class="sb-inner">
+      <div class="sb-brand"><span class="brand-mark" aria-hidden="true">MP</span><span class="brand-label">MoneyPrinter</span></div>
       <div class="sb-scroll">
         ${groups.map(g => `
-          <div class="sb-section"><span class="sb-label">${g.section}</span></div>
+          <div class="sb-section">${g.section}</div>
           <div class="sb-nav">${g.items.map(it => `
-            <button class="sb-item ${it.v === S.view || (S.view === "soon" && it.v === "soon:" + S.soon) ? "is-active" : ""}" data-view="${it.v}" title="${it.label}">
-              ${ic(it.icon)}<span class="sb-label">${it.label}</span>${it.v === "notificacoes" ? (D.NOTIFICATIONS.filter(n => !n.read).length ? `<span class="count">${D.NOTIFICATIONS.filter(n => !n.read).length}</span>` : "") : (it.count ? `<span class="count">${it.count}</span>` : "")}
-            </button>`).join("")}</div>`).join("")}
-        </div>
+            <button class="sb-item ${it.v === S.view || (it.v === "criar" && ["gerador", "youtube"].includes(S.view)) ? "is-active" : ""}" data-view="${it.v}" ${it.v === S.view ? 'aria-current="page"' : ""}>
+              ${ic(it.icon)}<span class="sb-label">${it.label}</span>${it.count ? `<span class="count">${it.count}</span>` : ""}
+            </button>${it.v === "criar" ? chatHistoryList() : ""}`).join("")}</div>`).join("")}
       </div>
-      <div class="sb-foot"><span class="avatar">${who[2]}</span>
-        <div class="sb-label"><div class="who">${who[0]}</div><div class="plan">${who[1]}</div></div></div>`;
+      <div class="sb-foot" id="sbFoot"></div></div>`;
+    renderSbStatus();
   }
+  D.__renderSidebar = renderSidebar; // moneyprinter-runtime.js repaints the chat list after it changes
 
-  /* ── topbar ─────────────────────────────────── */
-  function renderTopbar() {
-    const org = D.ORGS.find(o => o.id === S.org);
-    document.getElementById("topbar-root").innerHTML = `
-      <button class="icon-btn menu-toggle" id="menuToggle" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
-      <div class="ctx" hidden>
-        <button class="ctx-btn" data-pop="orgPop"><span class="org-dot" style="background:${org.color}">${org.short}</span>${org.id === "all" ? "Todas as orgs" : org.name}${ic("chev")}</button>
-        <div class="pop" id="orgPop"><div class="pop-label">Organização</div>
-          ${D.ORGS.map(o => `<button class="pop-item ${o.id === S.org ? "is-on" : ""}" data-set="org" data-val="${o.id}">
-            <span class="org-dot" style="background:${o.color}">${o.short}</span>
-            <span>${o.id === "all" ? "Todas as organizações" : o.name}<div class="sub">${o.plan}</div></span><span class="tick">✓</span></button>`).join("")}</div>
-      </div>
-      <span class="ctx-sep" hidden>/</span>
-      <div class="ctx" hidden>
-        <button class="ctx-btn" data-pop="wsPop">${S.ws}${ic("chev")}</button>
-        <div class="pop" id="wsPop"><div class="pop-label">Workspace</div>
-          ${D.WORKSPACES.map(w => `<button class="pop-item ${w === S.ws ? "is-on" : ""}" data-set="ws" data-val="${w}">${w}<span class="tick">✓</span></button>`).join("")}</div>
-      </div>
-      <div class="top-right">
-        <span class="top-pill"><span class="dot"></span> ${S.env.toLowerCase()}</span>
-        ${D.__health ? `<span class="top-pill"><span class="dot" style="background:${D.__health.status === "ok" ? "var(--ok)" : D.__health.status === "degraded" ? "var(--warn)" : "var(--err)"}"></span> Gateway: ${D.__health.status === "ok" ? "online" : D.__health.status === "degraded" ? "parcial" : "offline"}</span>` : ""}
-        <span class="top-pill">LLM: <b style="font-weight:600">Claude Sonnet 4</b></span>
-        <span class="top-pill"><span class="dot" style="background:var(--ok)"></span> Tarefa: Concluída</span>
-        <button class="icon-btn" id="themeBtn" aria-label="Alternar tema">${ic(S.theme === "dark" ? "sun" : "moon")}</button>
-        <div class="ctx">
-          <button class="icon-btn" data-pop="notifPop" aria-label="Notificações">${ic("bell")}</button>
-          <div class="pop to-right" id="notifPop" style="min-width:320px">
-            <div class="pop-label">Notificações</div>
-            ${D.ALERTS.slice(0, 5).map(a => `<button class="pop-item" data-goto="${a.view}">
-              <span class="sev-dot ${a.sev}" style="margin-top:5px"></span>
-              <span><span style="color:var(--ink)">${a.title}</span><div class="sub">${a.org} · ${a.time}</div></span></button>`).join("")}
-          </div>
-        </div>
+  /* ── histórico de conversas do Criar, logo abaixo do item Criar ── */
+  function chatHistoryList() {
+    const runtime = window.MoneyPrinterRuntime;
+    if (!runtime) return "";
+    const history = runtime.chatHistory;
+    const open = S.view === "criar" ? runtime.currentChatId() : null;
+    const archiveLabel = history.archived ? "Desarquivar" : "Arquivar";
+    const rows = history.items.map(chat => {
+      const name = safe(chat.title);
+      const current = chat.id === open;
+      return `<div class="sb-chat${current ? " is-active" : ""}">
+        <button class="sb-chat-open" type="button" data-chat-open="${safe(chat.id)}" title="${name}"${current ? ' aria-current="true"' : ""}>${name}</button>
+        <span class="sb-chat-actions">
+          <button class="sb-chat-act" type="button" data-chat-rename="${safe(chat.id)}" aria-label="Renomear ${name}" title="Renomear">${ic("pencil")}</button>
+          <button class="sb-chat-act" type="button" data-chat-archive="${safe(chat.id)}" aria-label="${archiveLabel} ${name}" title="${archiveLabel}">${ic(history.archived ? "unarchive" : "archive")}</button>
+          <button class="sb-chat-act" type="button" data-chat-delete="${safe(chat.id)}" aria-label="Excluir ${name}" title="Excluir">${ic("trash")}</button>
+        </span>
       </div>`;
+    }).join("");
+    const empty = history.archived ? "Nenhuma conversa arquivada." : "Nenhuma conversa salva ainda.";
+    return `<div class="sb-chats" role="group" aria-label="${history.archived ? "Conversas arquivadas" : "Histórico de conversas"}">
+      ${history.error || !rows ? `<div class="sb-chat-note">${safe(history.error || empty)}</div>` : rows}
+      <button class="sb-chat-toggle" type="button" data-chat-toggle-archived>${history.archived ? "Voltar às conversas" : "Ver arquivadas"}</button>
+    </div>`;
   }
 
-  /* ── main ───────────────────────────────────── */
-  function renderView() {
-    const head = document.getElementById("viewHead");
+  /* ── status, tema e notificações (rodapé da barra lateral) ──── */
+  function renderSbStatus() {
+    const foot = document.getElementById("sbFoot");
+    if (!foot) return;
+    const status = D.__status || {};
+    const active = status.active_job;
+    const llm = [status.llm_provider, status.llm_model].filter(Boolean).join(" · ") || "não configurado";
+    const task = active ? `${active.subject} · ${active.progress || 0}%${active.state === "running" ? " · gerando" : " · na fila"}` : "Sem tarefa ativa";
+    const unread = D.NOTIFICATIONS.filter(n => !n.read).length;
+    const themeName = THEME_NAMES[S.theme] || THEME_NAMES.auto;
+    foot.innerHTML = `
+      <span class="sb-status" title="${safe(`LLM: ${llm} · Gateway: ${status.gateway || "verificando"} · ${(status.environment || "local").toLowerCase()} · MoneyPrinter ${D.__appVersion || ""}`)}"><span class="dot" style="background:${!status.turbo ? "var(--muted-2)" : status.turbo === "online" ? (active ? "#FF9F0A" : "#34C759") : "#FF3B30"}" aria-hidden="true"></span>${safe(!status.turbo ? "Verificando…" : active ? task : status.turbo === "online" ? "Tudo funcionando" : "Turbo offline")}</span>
+      <button class="tb" type="button" id="themeBtn" aria-label="Tema: ${themeName}. Clique para trocar." title="Tema: ${themeName}">${ic(S.theme === "dark" ? "moon" : S.theme === "light" ? "sun" : "auto")}</button>
+      <button class="tb" type="button" data-pop="notifPop" aria-label="Notificações${unread ? ` (${unread} não lidas)` : ""}" title="Notificações">${ic("bell")}${unread ? '<span class="unread" aria-hidden="true"></span>' : ""}</button>`;
+    const pop = document.getElementById("notifPop");
+    if (pop) pop.innerHTML = `<div class="pop-label">Notificações</div>${D.ALERTS.length ? D.ALERTS.slice(0, 5).map(a => `<button class="pop-item" data-goto="${safe(a.view)}" ${a.job_id ? `data-job-id="${safe(a.job_id)}"` : ""}>
+        <span class="sev-dot ${safe(a.sev)}" style="margin-top:5px"></span>
+        <span><span style="color:var(--ink)">${safe(a.title)}</span><div class="sub">${safe(a.sub || "")} · ${safe(a.time || "")}</div></span></button>`).join("")
+      : '<div class="pop-item" style="cursor:default">Nenhum alerta por enquanto.</div>'}
+      <button class="pop-item" data-goto="notificacoes" style="color:var(--accent-text)">Ver todas em Sistema</button>`;
+  }
+
+  /* ── main: cada tela tem a própria barra; o painel lateral é uma coluna irmã ── */
+  const BAR_ICON = {
+    nav: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M9 4.5v15M5.5 8.5h1.5M5.5 11h1.5"/></svg>',
+    panel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M15 4.5v15M17 8.5h1.5M17 11h1.5"/></svg>',
+  };
+  const isNarrow = () => window.matchMedia("(max-width: 900px)").matches;
+  function navLabel() { return (isNarrow() ? document.body.classList.contains("sidebar-open") : !S.navCollapsed) ? "Ocultar barra lateral" : "Mostrar barra lateral"; }
+  function screenView() {
     if (S.view === "perfil") {
       const u = D.USERS.find(x => x.email === S.profileUser) || D.USERS[0];
       const p = V.perfilUsuario(u, S.profileTab, !!S.editing);
-      head.innerHTML = p.header;
-      document.getElementById("viewBody").innerHTML = p.body;
-      afterRender(); return;
+      return { title: "Perfil", out: { head: p.header, main: p.body } };
     }
     if (S.view === "org" || S.view === "orgnew") {
       const isNew = S.view === "orgnew";
       if (isNew && !draft) draft = V.newOrgRec();
       const rec = isNew ? draft : V.orgRec(S.orgName || D.CUSTOMERS[0][0]);
       const p = V.organizacao(rec, S.orgTab, isNew || !!S.orgEditing, isNew);
-      head.innerHTML = p.header;
-      document.getElementById("viewBody").innerHTML = p.body;
-      afterRender(); return;
+      return { title: "Organização", out: { head: p.header, main: p.body } };
     }
     if (S.view === "canal" || S.view === "canalnovo") {
       const isNew = S.view === "canalnovo";
       if (isNew && !draftCh) draftCh = V.newCanalRec();
       const rec = isNew ? draftCh : V.canalRec(S.channelId);
-      if (!rec) { S.view = "clientes"; save(); renderView(); return; } // disconnected, or list not loaded yet after a reload
+      if (!rec) return null; // disconnected, or list not loaded yet after a reload
       const p = V.canal(rec, S.chTab, isNew || !!S.chEditing, isNew);
-      head.innerHTML = p.header;
-      document.getElementById("viewBody").innerHTML = p.body;
-      afterRender(); return;
+      return { title: "Canais", out: { head: p.header, main: p.body } };
     }
     if (S.view === "soon") {
-      head.innerHTML = `<div><div class="view-hd-title">${S.soon}</div><div class="view-hd-sub">Área mapeada na arquitetura, ainda não construída neste protótipo.</div></div>`;
-      document.getElementById("viewBody").innerHTML = `
-        <div class="card" style="margin-top:20px"><div class="empty">
-          <div class="empty-t">${S.soon} entra aqui</div>
-          <div class="empty-s">O shell, o escopo global e os componentes já estão prontos — esta tela usa a mesma estrutura das demais.</div>
-          <button class="btn" data-view="overview">Voltar para a visão geral</button>
-        </div></div>`;
-      afterRender(); return;
+      return { title: S.soon, out: `<div class="card"><div class="empty">
+          <div class="empty-t">${safe(S.soon)} entra aqui</div>
+          <div class="empty-s">Área mapeada na arquitetura, ainda não construída.</div>
+          <button class="btn" data-view="criar">Voltar para Criar</button>
+        </div></div>` };
     }
-    const v = VIEWS[S.view] || VIEWS.overview;
-    head.innerHTML = S.view === "clientes" ? V.canaisHead() : `<div><div class="view-hd-title">${v.title}</div><div class="view-hd-sub">${v.sub}</div></div>`;
-    document.getElementById("viewBody").innerHTML = v.render(scope());
+    const v = VIEWS[S.view] || VIEWS.criar;
+    const out = v.render(scope());
+    return { v, title: v.title, out: S.view === "clientes" ? { head: V.canaisHead(), main: out } : out };
+  }
+  function renderView() {
+    const screen = screenView();
+    if (!screen) { S.view = "clientes"; save(); renderView(); return; }
+    const v = screen.v || {};
+    const out = typeof screen.out === "string" ? { main: screen.out } : screen.out;
+    const body = document.getElementById("viewBody");
+    // Keep the scroll position and typed values when the same screen repaints (background syncs).
+    const prevMain = body.querySelector(".screen-main");
+    const sameView = body.dataset.screen === S.view;
+    const top = sameView && prevMain ? prevMain.scrollTop : 0;
+    const typed = sameView && S.view === "config" ? [...body.querySelectorAll("#cfgBody input[id], #cfgBody select[id]")].map(el => [el.id, el.value]) : [];
+    const closed = !!(S.inspectorClosed || {})[S.view];
+    const asideLabel = v.asideLabel || "painel";
+    body.dataset.screen = S.view;
+    body.innerHTML = `
+      <main class="screen-main${v.flush ? " is-flush" : ""}"${v.mainId ? ` id="${v.mainId}"` : ""}>
+        <header class="screen-bar${v.bar === "center" ? " is-center" : ""}">
+          <button class="tb" type="button" data-nav-toggle aria-controls="sidebar-root" aria-label="${navLabel()}" title="${navLabel()}">${BAR_ICON.nav}</button>
+          <h1 class="screen-title">${safe(screen.title)}</h1>
+          ${v.bar === "center" ? "" : '<span class="spacer"></span>'}${out.actions || ""}
+          ${out.aside ? `<button class="tb" type="button" data-inspector-toggle aria-controls="inspector" aria-expanded="${!closed}" aria-label="${closed ? "Mostrar" : "Ocultar"} ${asideLabel}" title="${closed ? "Mostrar" : "Ocultar"} ${asideLabel}">${BAR_ICON.panel}</button>` : ""}
+        </header>
+        <div class="screen-body">${out.head ? `<div class="page-head">${out.head}</div>` : ""}${out.main || ""}</div>
+      </main>
+      ${out.aside ? `<aside class="inspector${closed ? " is-collapsed" : ""}" id="inspector" aria-label="${safe(asideLabel)}"><div class="insp-col">${out.aside}</div></aside>` : ""}`;
     afterRender();
+    typed.forEach(([id, value]) => {
+      const el = document.getElementById(id);
+      if (!el || el.type === "password" && !value) return;
+      if (el.tagName === "SELECT" && ![...el.options].some(o => o.value === value)) return;
+      el.value = value; el.dataset.dirty = "1"; // applyConfigDefaults must not overwrite it
+    });
+    const main = body.querySelector(".screen-main");
+    if (main && top) main.scrollTop = top;
   }
 
   function go(view) {
+    view = legacyViews[view] || view;
     if (view.startsWith("soon:")) { S.soon = view.slice(5); S.view = "soon"; }
     else { S.view = view; }
     save(); closePops(); renderSidebar(); renderView();
-    document.body.classList.remove("sidebar-open");
-    document.querySelector(".view-body-scroll").scrollTop = 0;
+    document.body.classList.remove("sidebar-open", "inspector-sheet-open");
   }
-  function refresh() { save(); renderTopbar(); renderView(); bindTopbar(); }
+  function refresh() { save(); renderSbStatus(); renderView(); }
   D.__refresh = refresh; // lets moneyprinter-runtime.js repaint after syncing real video data
   D.__go = go; // lets moneyprinter-runtime.js jump to Visão geral once a video finishes
-  D.__refreshTopbar = () => { renderTopbar(); bindTopbar(); }; // topbar-only repaint, keeps form fields intact
+  D.__refreshTopbar = renderSbStatus; // status/notifications-only repaint, keeps form fields intact
+  // Repaints the grid after a job/video changes, but never under an open publish form.
+  // Also skipped when nothing listed changed, or while a video plays: a repaint rebuilds the player and the search field.
+  let bibPainted = "";
+  D.__refreshBiblioteca = () => {
+    if (S.view !== "producoes" || document.getElementById("bibPublishSlot")?.hidden === false) return;
+    const listed = JSON.stringify([D.PENDING_JOBS, D.VIDEOS]);
+    if (listed === bibPainted || [...document.querySelectorAll("#viewBody video")].some(video => !video.paused && !video.ended)) return;
+    bibPainted = listed;
+    renderView();
+  };
 
   /* ── popovers ───────────────────────────────── */
   function closePops() { document.querySelectorAll(".pop.is-open").forEach(p => p.classList.remove("is-open")); }
@@ -232,7 +278,7 @@
       closePops(); if (!open) el.classList.add("is-open");
       e.stopPropagation(); return;
     }
-    if (!e.target.closest(".pop") && !e.target.closest(".gsearch")) { closePops(); hideRes(); }
+    if (!e.target.closest(".pop")) closePops();
   });
 
   /* ── delegação global de ações ──────────────── */
@@ -243,8 +289,98 @@
     if (t.closest("[data-reset]")) { S.org = "all"; S.period = "30d"; S.env = "Produção"; refresh(); return; }
     const per = t.closest("[data-persona]");
     if (per) { S.persona = per.dataset.persona; S.view = "overview"; closePops(); save(); renderSidebar(); renderView(); return; }
-    const nav = t.closest("[data-view]"); if (nav) { go(nav.dataset.view); return; }
-    const goto = t.closest("[data-goto]"); if (goto) { go(goto.dataset.goto); return; }
+    const chatAction = t.closest("[data-chat-open], [data-chat-rename], [data-chat-archive], [data-chat-delete], [data-chat-toggle-archived]");
+    if (chatAction) {
+      const R = window.MoneyPrinterRuntime, data = chatAction.dataset;
+      const run = data.chatOpen ? R.openConversation(data.chatOpen)
+        : data.chatRename ? R.renameConversation(data.chatRename)
+        : data.chatArchive ? R.archiveConversation(data.chatArchive)
+        : data.chatDelete ? R.deleteConversation(data.chatDelete)
+        : R.toggleArchivedChats();
+      run.catch(error => showToast(error.message));
+      return;
+    }
+    const nav = t.closest("[data-view]"); if (nav) { if (nav.tagName === "A") e.preventDefault(); go(nav.dataset.view); return; }
+    const goto = t.closest("[data-goto]"); if (goto) { if (goto.dataset.jobId) D.__openJob?.(goto.dataset.jobId); else go(goto.dataset.goto); return; }
+    const library = t.closest("[data-open-library]");
+    if (library) {
+      const format = library.dataset.libraryKind === "horiz" ? "long" : "short";
+      go("producoes");
+      const slot = document.getElementById("bibPublishSlot");
+      if (slot) {
+        slot.innerHTML = V.libraryCard(format);
+        slot.hidden = false;
+        if (window.MoneyPrinterRuntime) window.MoneyPrinterRuntime.bindYoutubeLibraryPublish(document.getElementById("viewBody"), showToast);
+        const select = document.getElementById("ytLibrarySelect");
+        if (select && library.dataset.openLibrary) select.value = library.dataset.openLibrary;
+        document.body.classList.remove("inspector-sheet-open");
+        slot.scrollIntoView({ block: "start", behavior: "smooth" });
+      }
+      return;
+    }
+    const bibFilterBtn = t.closest("[data-bib-filter]");
+    if (bibFilterBtn) { S.bibFilter = bibFilterBtn.dataset.bibFilter; save(); renderView(); return; }
+    const bibCard = t.closest("[data-bib-item]");
+    if (bibCard) {
+      S.bibSelectedIndex = +bibCard.dataset.bibItem; save();
+      const item = F.producoes.items()[S.bibSelectedIndex];
+      document.querySelectorAll("#bibGrid [data-bib-item]").forEach(el => { el.classList.toggle("is-selected", el === bibCard); el.setAttribute("aria-pressed", String(el === bibCard)); });
+      const slot = document.getElementById("bibInspectorBody");
+      if (slot) slot.innerHTML = F.producoes.inspector(item);
+      // Choosing a video always shows its details, as in the canvas.
+      if (!inspectorOpen()) setInspectorOpen(true);
+      return;
+    }
+    const bibDel = t.closest("[data-bib-del-kind]");
+    if (bibDel) {
+      const kind = bibDel.dataset.bibDelKind, idx = +bibDel.dataset.bibDelIdx;
+      // The job id, not the index: syncVideos can reorder D.VIDEOS while the inspector stays open.
+      const jobId = bibDel.dataset.bibDelJob;
+      if (!confirm("Excluir este vídeo? Essa ação não pode ser desfeita.")) return;
+      (jobId && window.MoneyPrinterRuntime ? window.MoneyPrinterRuntime.deleteJob(jobId) : Promise.resolve(D.VIDEOS[kind].splice(idx, 1)))
+        .then(() => { showToast("Vídeo excluído"); renderView(); })
+        .catch(error => showToast(error.message));
+      return;
+    }
+    const openJobBtn = t.closest("[data-open-job]"); if (openJobBtn) { D.__openJob?.(openJobBtn.dataset.openJob); return; }
+    const openBatchBtn = t.closest("[data-open-batch]");
+    if (openBatchBtn) { window.MoneyPrinterRuntime.openGeneration(openBatchBtn.dataset.openBatch, openBatchBtn.dataset.batchFormat); return; }
+    const stopJobBtn = t.closest("[data-stop-job]");
+    if (stopJobBtn) {
+      if (!confirm("Parar esta geração? O vídeo em andamento será perdido.")) return;
+      window.MoneyPrinterRuntime.stopJob(stopJobBtn.dataset.stopJob).then(() => { showToast("Geração interrompida."); renderView(); }).catch(error => showToast(error.message));
+      return;
+    }
+    const retryJobBtn = t.closest("[data-retry-job]");
+    if (retryJobBtn) {
+      window.MoneyPrinterRuntime.retryJob(retryJobBtn.dataset.retryJob).then(() => { showToast("Job reenviado para o Turbo"); renderView(); }).catch(error => showToast(error.message));
+      return;
+    }
+    const deleteJobBtn = t.closest("[data-delete-job]");
+    if (deleteJobBtn) {
+      if (!confirm("Excluir este job? Essa ação não pode ser desfeita.")) return;
+      window.MoneyPrinterRuntime.deleteJob(deleteJobBtn.dataset.deleteJob).then(() => { showToast("Job excluído"); renderView(); }).catch(error => showToast(error.message));
+      return;
+    }
+    const stopBatchItemBtn = t.closest("[data-stop-batch-item]");
+    if (stopBatchItemBtn) {
+      if (!confirm("Parar esta geração? O vídeo em andamento será perdido.")) return;
+      window.MoneyPrinterRuntime.stopBatchItem(stopBatchItemBtn.dataset.batchId, stopBatchItemBtn.dataset.stopBatchItem).then(() => { showToast("Geração interrompida."); renderView(); }).catch(error => showToast(error.message));
+      return;
+    }
+    const deleteBatchItemBtn = t.closest("[data-delete-batch-item]");
+    if (deleteBatchItemBtn) {
+      if (!confirm("Excluir este vídeo? Essa ação não pode ser desfeita.")) return;
+      window.MoneyPrinterRuntime.deleteBatchItem(deleteBatchItemBtn.dataset.batchId, deleteBatchItemBtn.dataset.deleteBatchItem).then(() => { showToast("Vídeo excluído"); renderView(); }).catch(error => showToast(error.message));
+      return;
+    }
+    const sistemaTabBtn = t.closest("[data-sistema-tab]");
+    if (sistemaTabBtn) {
+      S.sistemaTab = sistemaTabBtn.dataset.sistemaTab; save();
+      document.querySelectorAll("#sistemaTabs [data-sistema-tab]").forEach(el => el.classList.toggle("is-active", el === sistemaTabBtn));
+      document.querySelectorAll("[data-sistema-pane]").forEach(pane => { pane.hidden = pane.dataset.sistemaPane !== sistemaTabBtn.dataset.sistemaTab; });
+      return;
+    }
     const copy = t.closest("[data-copy]");
     if (copy) {
       closePops();
@@ -253,13 +389,20 @@
     }
     const toast = t.closest("[data-toast]"); if (toast) { showToast(toast.dataset.toast); return; }
     if (t.closest("#themeBtn")) {
-      S.theme = S.theme === "dark" ? "light" : "dark";
-      document.documentElement.setAttribute("data-theme", S.theme);
-      save(); renderTopbar(); bindTopbar(); return;
+      S.theme = { auto: "light", light: "dark" }[S.theme] || "auto";
+      applyTheme();
+      showToast(`Tema ${THEME_NAMES[S.theme]}`);
+      save(); renderSbStatus(); return;
     }
-    if (t.closest("#sbCollapse")) { document.body.classList.toggle("sidebar-collapsed"); return; }
-    if (t.closest("#menuToggle")) { document.body.classList.toggle("sidebar-open"); return; }
-    if (t.closest(".sb-backdrop")) { document.body.classList.remove("sidebar-open"); return; }
+    const navToggle = t.closest("[data-nav-toggle]");
+    if (navToggle) {
+      if (isNarrow()) document.body.classList.toggle("sidebar-open");
+      else { S.navCollapsed = !S.navCollapsed; document.body.classList.toggle("nav-collapsed", S.navCollapsed); save(); }
+      document.querySelectorAll("[data-nav-toggle]").forEach(b => { b.setAttribute("aria-label", navLabel()); b.title = navLabel(); });
+      return;
+    }
+    if (t.closest("[data-inspector-toggle]")) { setInspectorOpen(!inspectorOpen()); return; }
+    if (t.closest(".sb-backdrop")) { document.body.classList.remove("sidebar-open", "inspector-sheet-open"); return; }
     if (t.closest(".dr-backdrop") || t.closest("#drClose")) { closeDrawer(); return; }
     if (t.closest("#newOrgBtn")) { draft = V.newOrgRec(); S.orgTab = "dados"; go("orgnew"); return; }
     if (t.closest("#newChBtn")) { draftCh = V.newCanalRec(); S.chTab = "dados"; go("canalnovo"); return; }
@@ -328,6 +471,24 @@
     if (t.closest("[data-cancel-profile]")) { restoreUser(); S.editing = 0; save(); renderView(); return; }
   });
 
+  /* ── painel lateral (inspector) ─────────────── */
+  function inspectorOpen() {
+    const panel = document.getElementById("inspector");
+    if (!panel) return false;
+    return isNarrow() ? document.body.classList.contains("inspector-sheet-open") : !panel.classList.contains("is-collapsed");
+  }
+  function setInspectorOpen(open) {
+    const panel = document.getElementById("inspector");
+    if (!panel) return;
+    if (isNarrow()) document.body.classList.toggle("inspector-sheet-open", open);
+    else {
+      S.inspectorClosed = Object.assign({}, S.inspectorClosed, { [S.view]: !open });
+      panel.classList.toggle("is-collapsed", !open); save();
+    }
+    const label = `${open ? "Ocultar" : "Mostrar"} ${(VIEWS[S.view] || {}).asideLabel || "painel"}`;
+    document.querySelectorAll("[data-inspector-toggle]").forEach(b => { b.setAttribute("aria-expanded", String(open)); b.setAttribute("aria-label", label); b.title = label; });
+  }
+
   /* ── drawer ─────────────────────────────────── */
   function openDrawer(cfg) {
     document.getElementById("drHead").innerHTML =
@@ -340,7 +501,7 @@
   function closeDrawer() { document.body.classList.remove("drawer-open"); }
 
   /* ── organização: página, edição e criação ──── */
-  let draft = null, orgSnapshot = null, draftCh = null, chSnapshot = null;
+  let draft = null, orgSnapshot = null, draftCh = null, chSnapshot = null, criarPoll = null;
   function currentOrg() {
     if (S.view === "orgnew") return draft;
     if (S.view === "org" && S.orgEditing) return V.orgRec(S.orgName);
@@ -358,19 +519,33 @@
       const f = el.dataset.cfield;
       rec[f] = el.type === "checkbox" ? (el.checked ? 1 : 0) : el.value.trim();
     });
+    document.querySelectorAll("#viewBody [data-vfield]").forEach(el => {
+      const [format, field] = el.dataset.vfield.split(".");
+      rec.video_defaults = rec.video_defaults || {};
+      rec.video_defaults[format] = rec.video_defaults[format] || {};
+      rec.video_defaults[format][field] = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value.trim();
+    });
+    document.querySelectorAll("#viewBody [data-visual-guide]").forEach(el => {
+      rec.visual_guides = rec.visual_guides || { short: "", long: "" };
+      rec.visual_guides[el.dataset.visualGuide] = el.value.trim();
+    });
   }
   function currentChannel() {
     if (S.view === "canalnovo") return draftCh;
     if (S.view === "canal" && S.chEditing) return V.canalRec(S.channelId);
     return null;
   }
-  function snapshotChannel() { chSnapshot = Object.assign({}, V.canalRec(S.channelId)); }
-  function restoreChannel() { const r = V.canalRec(S.channelId); if (r && chSnapshot) Object.assign(r, chSnapshot); }
+  function snapshotChannel() { chSnapshot = JSON.parse(JSON.stringify(V.canalRec(S.channelId))); }
+  function restoreChannel() { const r = V.canalRec(S.channelId); if (r && chSnapshot) Object.assign(r, JSON.parse(JSON.stringify(chSnapshot))); }
   function saveChannel() {
     const rec = V.canalRec(S.channelId);
     if (!rec) return;
     collectChannel(rec);
-    window.MoneyPrinterRuntime.saveChannel(rec.id, { niche: rec.niche, language: rec.language, persona: rec.persona || "", visual_style: rec.visual_style || "", image_source: rec.image_source || "" })
+    window.MoneyPrinterRuntime.saveChannel(rec.id, {
+      niche: rec.niche, language: rec.language, system_prompt: rec.system_prompt || "", publish_privacy: rec.publish_privacy || "private",
+      persona: rec.persona || "", visual_style: rec.visual_style || "", image_source: rec.image_source || "", ai_mix_rule: rec.ai_mix_rule || "", thumbnail_prompt: rec.thumbnail_prompt || "",
+      video_defaults: rec.video_defaults, visual_guides: rec.visual_guides || { short: "", long: "" },
+    })
       .then(() => { S.chEditing = 0; save(); renderView(); showToast("Canal salvo"); })
       .catch(error => showToast(error.message));
   }
@@ -496,58 +671,110 @@
     });
   }
   document.addEventListener("keydown", e => {
-    if (e.key === "Escape") { closeDrawer(); closePops(); hideRes(); }
+    if (e.key === "Escape") { closeDrawer(); closePops(); document.body.classList.remove("sidebar-open", "inspector-sheet-open"); }
   });
 
   /* ── toast ──────────────────────────────────── */
   function showToast(msg) {
     const wrap = document.getElementById("toasts");
     const el = document.createElement("div");
-    el.className = "toast"; el.innerHTML = `<span class="t-dot"></span>${msg}`;
+    el.className = "toast";
+    const dot = document.createElement("span"); dot.className = "t-dot";
+    el.append(dot, document.createTextNode(String(msg || "")));
     wrap.appendChild(el);
     setTimeout(() => { el.style.transition = "opacity .2s"; el.style.opacity = "0"; setTimeout(() => el.remove(), 220); }, 2600);
   }
 
-  /* ── busca global ───────────────────────────── */
-  function hideRes() { const r = document.getElementById("gres"); if (r) r.classList.remove("is-open"); }
-  function bindTopbar() {
-    const q = document.getElementById("gq"), res = document.getElementById("gres");
-    if (!q) return;
-    const run = () => {
-      const s = q.value.trim().toLowerCase();
-      if (!s) { hideRes(); return; }
-      const users = D.USERS.filter(u => (u.name + u.email + u.role).toLowerCase().includes(s)).slice(0, 4);
-      const orgs = D.ORGS.filter(o => o.id !== "all" && o.name.toLowerCase().includes(s)).slice(0, 3);
-      const invs = D.INVOICES.filter(i => (i.id + i.org).toLowerCase().includes(s)).slice(0, 3);
-      const logs = D.LOGS.filter(l => (l.msg + l.svc + l.trace).toLowerCase().includes(s)).slice(0, 4);
-      let html = "";
-      if (users.length) html += `<div class="gres-group">Usuários</div>` + users.map(u =>
-        `<div class="gres-item" data-search-user="${u.email}"><span class="u-avatar" style="width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:600;color:#fff;background:${u.color}">${u.name.split(" ").map(w => w[0]).slice(0, 2).join("")}</span>
-          <span><span class="gr-name">${u.name}</span><div class="gr-sub">${u.email} · ${u.org}</div></span><span class="gr-kind">usuário</span></div>`).join("");
-      if (orgs.length) html += `<div class="gres-group">Organizações</div>` + orgs.map(o =>
-        `<div class="gres-item" data-search-org="${o.name}"><span class="org-dot" style="background:${o.color}">${o.short}</span>
-          <span><span class="gr-name">${o.name}</span><div class="gr-sub">${o.plan}</div></span><span class="gr-kind">org</span></div>`).join("");
-      if (invs.length) html += `<div class="gres-group">Faturas</div>` + invs.map(i =>
-        `<div class="gres-item" data-goto="billing"><span><span class="gr-name">${i.id}</span><div class="gr-sub">${i.org} · ${i.amount}</div></span><span class="gr-kind">fatura</span></div>`).join("");
-      if (logs.length) html += `<div class="gres-group">Logs</div>` + logs.map(l =>
-        `<div class="gres-item" data-goto="logs"><span><span class="gr-name">${l.msg}</span><div class="gr-sub">${l.svc} · ${l.trace}</div></span><span class="gr-kind">${l.lvl.toLowerCase()}</span></div>`).join("");
-      res.innerHTML = html || `<div class="gres-empty">Nada encontrado para “${q.value}”</div>`;
-      res.classList.add("is-open");
-    };
-    q.addEventListener("input", run);
-    q.addEventListener("focus", run);
-    res.addEventListener("click", e => {
-      const u = e.target.closest("[data-search-user]");
-      if (u) { hideRes(); q.value = ""; openDrawer(V.userDrawer(D.USERS.find(x => x.email === u.dataset.searchUser))); return; }
-      const o = e.target.closest("[data-search-org]");
-      if (o) { hideRes(); q.value = ""; openOrgPage(o.dataset.searchOrg); return; }
-      hideRes(); q.value = "";
-    });
-  }
-
   /* ── comportamentos por view ────────────────── */
+  const CRIAR_STEP_ICON = {
+    done: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#34C759"/><path d="M7.5 12.5l3 3 6-7" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    active: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="var(--separator)" stroke-width="2.5"/><path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke="var(--accent-text)" stroke-width="2.5" stroke-linecap="round"/></svg>',
+    pending: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="var(--separator)" stroke-width="2"/></svg>',
+    error: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#FF3B30"/><path d="M12 7v6M12 16.5v.5" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  };
+  const CRIAR_STEP_LABELS = ["Roteiro", "Revisão do texto", "Termos de busca", "Escolha das cenas", "Narração e montagem", "Revisão final"];
+  async function paintCriarInspector() {
+    const box = document.getElementById("criarInspectorBody");
+    if (!box) return;
+    const jobs = D.PENDING_JOBS || [];
+    if (!jobs.length) { box.innerHTML = `<div class="insp-empty">Nada em andamento agora. Peça um vídeo na conversa e ele aparece aqui.</div>`; return; }
+    // A batch item without a job_id yet (roteiro/revisão/termos/cenas) has no /jobs/{id} to fetch.
+    const details = await Promise.all(jobs.map(j => j.isBatchItem ? j : window.MoneyPrinterRuntime.request(`/jobs/${encodeURIComponent(j.id)}`).catch(() => j)));
+    if (!document.body.contains(box)) return;
+    const channelName = job => { const id = (job.publications || []).find(p => p.channel_id)?.channel_id || job.channel_id || job.channelId; return (D.CHANNELS.find(c => c.id === id) || {}).name || "Biblioteca"; };
+    box.innerHTML = details.map(job => {
+      const info = window.MoneyPrinterRuntime.criarStageInfo(job);
+      return `<div class="insp-group criar-job-card">
+          <div class="criar-job-hd">
+            <div class="criar-job-thumb" aria-hidden="true"></div>
+            <div class="criar-job-meta">
+              <strong>${safe(job.subject)}</strong>
+              <span>${safe(job.format === "long" ? "Vídeo longo" : "Short")} · ${safe(channelName(job))}</span>
+              <span class="criar-job-stage">${safe(info.label)}</span>
+            </div>
+          </div>
+          <div class="criar-job-progress" role="progressbar" aria-label="Andamento" aria-valuenow="${Math.round(info.pct)}" aria-valuemin="0" aria-valuemax="100"><div style="width:${info.pct}%"></div></div>
+          ${job.isBatchItem ? "" : `<button class="btn sm" type="button" data-open-job="${safe(job.id)}">Abrir</button>`}
+        </div>
+        <ol class="criar-job-steps" aria-label="Etapas">${CRIAR_STEP_LABELS.map((label, i) => `<li class="is-${info.steps[i]}">${CRIAR_STEP_ICON[info.steps[i]]}${label}</li>`).join("")}</ol>
+        ${info.steps.includes("error") ? `<div class="insp-group criar-job-tip"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#FF9F0A"/><path d="M12 7v6M12 16.5v.5" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/></svg><span>${safe(job.error || "Precisa de atenção.")}</span></div>` : ""}`;
+    }).join("");
+  }
   function afterRender() {
     const body = document.getElementById("viewBody");
+    if (window.MoneyPrinterRuntime) window.MoneyPrinterRuntime.bindAssistantChat(body);
+    const criarInspector = body.querySelector("#criarInspectorBody");
+    if (criarInspector) {
+      paintCriarInspector();
+      if (criarPoll) clearInterval(criarPoll);
+      criarPoll = setInterval(() => {
+        if (!document.body.contains(criarInspector)) { clearInterval(criarPoll); criarPoll = null; return; }
+        window.MoneyPrinterRuntime.syncVideos().then(() => { paintCriarInspector(); renderSidebar(); });
+      }, 6000);
+    } else if (criarPoll) { clearInterval(criarPoll); criarPoll = null; }
+    const bibSearch = body.querySelector("#bibSearch");
+    if (bibSearch) bibSearch.addEventListener("input", () => {
+      const filterLabel = ["Pronto", "Em produção", "Pausado", "Publicado"].includes(S.bibFilter) ? S.bibFilter : "Todos";
+      const grid = document.getElementById("bibGrid");
+      if (grid) grid.innerHTML = F.producoes.search(bibSearch.value, filterLabel, S.bibSelectedIndex);
+    });
+    const channelLanguage = body.querySelector('[data-cfield="language"]');
+    const channelVoices = [...body.querySelectorAll('[data-vfield$=".voice_name"]')];
+    const syncChannelVoices = () => {
+      if (!channelLanguage) return;
+      const prefix = `${channelLanguage.value.split("-")[0]}-`;
+      channelVoices.forEach(channelVoice => {
+        [...channelVoice.options].forEach(option => { option.hidden = !option.value.startsWith(prefix); });
+        if (!channelVoice.value.startsWith(prefix)) channelVoice.value = [...channelVoice.options].find(option => option.value.startsWith(prefix))?.value || "";
+      });
+    };
+    if (channelLanguage && channelVoices.length) {
+      syncChannelVoices();
+      channelLanguage.addEventListener("change", syncChannelVoices);
+    }
+    const channelVideoTabs = body.querySelector("[data-channel-video-tabs]");
+    if (channelVideoTabs) {
+      channelVideoTabs.addEventListener("click", event => {
+        const tab = event.target.closest("[data-channel-video-tab]");
+        if (!tab) return;
+        channelVideoTabs.querySelectorAll("[data-channel-video-tab]").forEach(item => item.classList.toggle("is-active", item === tab));
+        body.querySelectorAll("[data-channel-video-pane]").forEach(pane => { pane.hidden = pane.dataset.channelVideoPane !== tab.dataset.channelVideoTab; });
+      });
+    }
+    const channelPlatform = body.querySelector('[data-cfield="platform"]');
+    const syncChannelVideoFormats = () => {
+      if (!channelPlatform) return;
+      const isTikTok = channelPlatform.value === "TikTok";
+      body.querySelectorAll('[data-channel-video-tab="long"], [data-channel-video-pane="long"]').forEach(element => { element.hidden = isTikTok; });
+      if (isTikTok) {
+        const shortTab = body.querySelector('[data-channel-video-tab="short"]');
+        if (shortTab) shortTab.click();
+      }
+    };
+    if (channelPlatform) {
+      syncChannelVideoFormats();
+      channelPlatform.addEventListener("change", syncChannelVideoFormats);
+    }
     body.querySelectorAll("[data-ws-env]").forEach(s => s.addEventListener("change", () => {
       const r = V.orgRec(S.orgName), i = +s.dataset.wsEnv;
       r.workspaces[i].env = s.value; logAudit(r, `alterou o ambiente de ${r.workspaces[i].name} para ${s.value}`);
@@ -559,46 +786,47 @@
       renderView();
     }));
 
-    /* configurações: abas */
-    const cfgTabs = body.querySelector("#cfgTabs");
-    if (cfgTabs) {
-      cfgTabs.addEventListener("click", e => {
-        const b = e.target.closest("[data-cfgtab]"); if (!b) return;
-        S.cfgTab = b.dataset.cfgtab; save(); renderView();
-      });
-    }
+    /* configurações: descartar volta ao que está salvo no Gateway */
+    const cfgDiscard = body.querySelector("#cfgDiscardBtn");
+    if (cfgDiscard) cfgDiscard.addEventListener("click", () => {
+      body.querySelectorAll("#cfgBody input").forEach(el => { if (el.type !== "checkbox") el.value = ""; });
+      if (D.__savedProviders) D.__providers = structuredClone(D.__savedProviders);
+      const reload = window.MoneyPrinterRuntime && window.MoneyPrinterRuntime.fetchProviders;
+      (reload ? reload() : Promise.resolve()).catch(() => {}).then(() => { body.dataset.screen = ""; renderView(); showToast("Alterações descartadas"); });
+    });
     /* notificações: marcar como lida / marcar todas */
     const notifBody = body.querySelector("#notifBody");
     if (notifBody) {
-      notifBody.addEventListener("click", e => {
+      notifBody.addEventListener("click", async e => {
         const row = e.target.closest("[data-notif]"); if (!row) return;
-        const n = D.NOTIFICATIONS.find(x => x.id === +row.dataset.notif);
-        if (n && !n.read) { n.read = true; renderSidebar(); renderView(); }
+        const n = D.NOTIFICATIONS.find(x => String(x.id) === row.dataset.notif);
+        if (n && !n.read) {
+          try {
+            await window.MoneyPrinterRuntime.request(`/notifications/${encodeURIComponent(n.id)}/read`, { method: "PATCH" });
+            n.read = true; renderSidebar(); renderView();
+          } catch (error) { showToast(error.message); }
+        }
       });
       const allBtn = body.querySelector("#notifReadAll");
-      if (allBtn) allBtn.addEventListener("click", e => {
+      if (allBtn) allBtn.addEventListener("click", async e => {
         e.stopPropagation();
-        D.NOTIFICATIONS.forEach(n => n.read = true);
-        renderSidebar(); renderView(); showToast("Todas as notificações marcadas como lidas");
+        try {
+          await window.MoneyPrinterRuntime.request("/notifications/read-all", { method: "POST" });
+          D.NOTIFICATIONS.forEach(n => n.read = true);
+          renderSidebar(); renderView(); showToast("Todas as notificações marcadas como lidas");
+        } catch (error) { showToast(error.message); }
       });
     }
 
     /* Gerador de vídeo real, via Gateway same-origin. */
-    const chipBtns = body.querySelectorAll("[data-chip]");
-    if (chipBtns.length) {
-      const topicInput = body.querySelector("#genTopicInput");
-      chipBtns.forEach(b => b.addEventListener("click", () => {
-        chipBtns.forEach(x => x.classList.remove("primary"));
-        b.classList.add("primary");
-        if (topicInput) topicInput.value = b.dataset.chip;
-      }));
-    }
     if (window.MoneyPrinterRuntime) window.MoneyPrinterRuntime.bindGenerator(body, showToast);
     if (window.MoneyPrinterRuntime) window.MoneyPrinterRuntime.bindConfigSettings(body, showToast);
     if (window.MoneyPrinterRuntime) window.MoneyPrinterRuntime.bindYoutubeLibraryPublish(body, showToast);
     if (window.MoneyPrinterRuntime) window.MoneyPrinterRuntime.bindAgents(body, showToast);
+    if (window.MoneyPrinterRuntime) window.MoneyPrinterRuntime.bindGrowth(body, showToast);
     if (window.MoneyPrinterRuntime) window.MoneyPrinterRuntime.bindAnalytics(body, showToast);
     if (window.MoneyPrinterRuntime) window.MoneyPrinterRuntime.bindJobsWorkers(body, showToast);
+    if (window.MoneyPrinterRuntime) window.MoneyPrinterRuntime.bindLogs(body, showToast, log => openDrawer(V.logDrawer(log)));
 
     /* vídeos recentes: filtro por formato + modo de visualização + filtro avançado */
     const vidTabs = body.querySelector("#vidTabs"), vidView = body.querySelector("#vidView");
@@ -648,8 +876,9 @@
       vidBody.addEventListener("click", async e => {
         const del = e.target.closest("[data-vid-del-kind]");
         if (del) {
-          const entry = D.VIDEOS[del.dataset.vidDelKind][+del.dataset.vidDelIdx];
-          const jobId = entry && entry[4];
+          // The job id, not the list index: a background sync can reorder D.VIDEOS under an open menu.
+          const jobId = del.dataset.vidDelJob;
+          if (!confirm("Excluir este vídeo? Essa ação não pode ser desfeita.")) return;
           if (jobId && window.MoneyPrinterRuntime) {
             try { await window.MoneyPrinterRuntime.deleteJob(jobId); showToast("Vídeo excluído"); }
             catch (error) { showToast(error.message); }
@@ -722,34 +951,29 @@
       });
     }
 
-    /* logs: filtros e drawer */
-    const logBody = body.querySelector("#logBody");
-    if (logBody) {
-      const q = body.querySelector("#lSearch"), lv = body.querySelector("#lLevel"), sv = body.querySelector("#lSvc");
-      const apply = () => {
-        const s = (q.value || "").toLowerCase();
-        const rows = D.LOGS.filter(l =>
-          (!s || (l.msg + l.svc + l.trace + l.org).toLowerCase().includes(s)) &&
-          (lv.value.startsWith("Todos") || l.lvl === lv.value) &&
-          (sv.value.startsWith("Todos") || l.svc === sv.value));
-        logBody.innerHTML = V.logRows(rows);
-        logBody.dataset.map = rows.map(r => D.LOGS.indexOf(r)).join(",");
-        body.querySelector("#lCount").textContent = rows.length + (rows.length === 1 ? " linha" : " linhas");
-      };
-      [q, lv, sv].forEach(el => el.addEventListener("input", apply));
-      logBody.addEventListener("click", e => {
-        const r = e.target.closest("[data-log]"); if (!r) return;
-        const map = logBody.dataset.map ? logBody.dataset.map.split(",").map(Number) : null;
-        const idx = map ? map[+r.dataset.log] : +r.dataset.log;
-        openDrawer(V.logDrawer(D.LOGS[idx]));
-      });
-    }
-
     /* clientes: drawer por organização */
     const orgRows = body.querySelectorAll("[data-org-row]");
     orgRows.forEach(tr => tr.addEventListener("click", () => openOrgPage(tr.dataset.orgRow)));
   }
 
   /* ── boot ───────────────────────────────────── */
-  renderSidebar(); renderTopbar(); bindTopbar(); renderView();
+  (async () => {
+    let startupError = null;
+    try {
+      await window.MoneyPrinterRuntime.establishRuntime();
+      D.__status = await window.MoneyPrinterRuntime.request("/status");
+    } catch (error) {
+      startupError = error;
+      console.error("Falha ao iniciar o Cockpit local", error);
+    }
+    document.body.classList.toggle("nav-collapsed", !!S.navCollapsed);
+    renderSidebar(); renderView();
+    window.MoneyPrinterRuntime.syncChatHistory();
+    if (startupError) showToast(startupError.message || "Não foi possível iniciar o Cockpit local.");
+    fetch("/api/version", { credentials: "same-origin" }).then(async response => {
+      if (!response.ok) return;
+      D.__appVersion = (await response.json()).version;
+      renderSbStatus();
+    }).catch(() => { /* a versão não deve bloquear o cockpit */ });
+  })();
 })();

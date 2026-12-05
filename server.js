@@ -12,9 +12,15 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-// Definição da porta inicial (prioriza a variável de ambiente PORT ou 3000)
-let port = parseInt(process.env.PORT || '3000', 10);
+// Definição da porta inicial (prioriza a variável de ambiente PORT ou 3100).
+// A 3000 é do Gateway no Docker: ele escuta só em 127.0.0.1, então no Windows este servidor
+// conseguiria abrir a mesma porta (em ::) sem EADDRINUSE e "roubar" o localhost dele.
+let port = parseInt(process.env.PORT || '3100', 10);
 const ROOT_DIR = __dirname;
+
+// Porta do gateway (cockpit-api) para onde as chamadas /api/* são repassadas,
+// permitindo usar o front-end estático (porta 3100) contra a API real.
+const GATEWAY_PORT = parseInt(process.env.GATEWAY_PORT || '3000', 10);
 
 /**
  * Tabela de mapeamento de extensões de arquivos para seus respectivos tipos MIME.
@@ -52,6 +58,27 @@ const server = http.createServer((req, res) => {
     reqPath = '/index.html';
   }
 
+  // Repassa /api/* para o gateway real (cockpit-api), evitando 404 quando o
+  // front-end estático é servido sozinho (sem Docker).
+  if (reqPath.startsWith('/api/')) {
+    const proxyReq = http.request({
+      hostname: '127.0.0.1',
+      port: GATEWAY_PORT,
+      path: req.url,
+      method: req.method,
+      headers: req.headers
+    }, (proxyRes) => {
+      res.writeHead(proxyRes.statusCode, proxyRes.headers);
+      proxyRes.pipe(res);
+    });
+    proxyReq.on('error', () => {
+      res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: `Gateway indisponível em 127.0.0.1:${GATEWAY_PORT}. Rode "docker compose up -d --wait" ou ".\\iniciar-nativo.ps1".` }));
+    });
+    req.pipe(proxyReq);
+    return;
+  }
+
   // Prevenção de Path Traversal (segurança contra '../')
   const safePath = path.normalize(reqPath).replace(/^(\.\.[\/\\])+/, '');
   let filePath = path.join(ROOT_DIR, safePath);
@@ -77,6 +104,12 @@ const server = http.createServer((req, res) => {
     // 4. Leitura e envio do arquivo para o cliente
     fs.readFile(filePath, (readErr, content) => {
       if (readErr) {
+        // Diretórios sem index.html (e arquivos removidos entre stat e read) são 404, não 500.
+        if (readErr.code === 'ENOENT') {
+          res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end(`<h1>404 Não Encontrado</h1><p>Arquivo não encontrado: ${reqPath}</p>`);
+          return;
+        }
         res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
         res.end(`Erro interno ao ler arquivo: ${readErr.message}`);
         return;
@@ -97,7 +130,7 @@ const server = http.createServer((req, res) => {
  * @param {number} p Porta em que o servidor irá escutar
  */
 function startServer(p) {
-  server.listen(p, () => {
+  server.listen(p, '127.0.0.1', () => {
     console.log(`=======================================================`);
     console.log(`🚀 Moneyprint / Lattice Cockpit Frontend rodando em:`);
     console.log(`👉 http://localhost:${p}`);

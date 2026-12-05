@@ -150,15 +150,15 @@ window.CKV = (function () {
     // #t=0.5 makes the browser paint an actual frame instead of a black box.
     return small
       ? `<video src="${src}#t=0.5" preload="metadata" muted playsinline style="width:44px;height:44px;object-fit:cover;border-radius:6px;display:block;background:#000"></video>`
-      : `<video src="${src}#t=0.5" preload="metadata" muted playsinline controls style="width:100%;height:100%;object-fit:cover;display:block;background:#000"></video>`;
+      : `<video src="${src}#t=0.5" preload="metadata" playsinline controls style="width:100%;height:100%;object-fit:cover;display:block;background:#000"></video>`;
   };
   const videoMenu = (v, kind, i) => {
     const download = videoUrl(v, "download");
     return `
       ${download ? `<a class="pop-item" href="${download}" download style="text-decoration:none;color:inherit"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span>Baixar MP4</span></a>` : ""}
-      <div class="pop-item" data-toast="Publicação ainda não configurada: conecte o Upload-Post"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 21V9M7 14l5-5 5 5M5 3h14"/></svg><span>Publicar no YouTube</span></div>
+      ${v[4] ? `<button class="pop-item" type="button" data-open-library="${esc(v[4])}" data-library-kind="${kind}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 21V9M7 14l5-5 5 5M5 3h14"/></svg><span>Preparar publicação</span></button>` : ""}
       ${download ? `<div class="pop-item" data-copy="${download}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><span>Copiar link</span></div>` : ""}
-      <div class="pop-item" data-vid-del-kind="${kind}" data-vid-del-idx="${i}" style="color:var(--err)"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0-1 14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2L4 6h16Z"/></svg><span>Excluir vídeo</span></div>`;
+      <div class="pop-item" data-vid-del-kind="${kind}" data-vid-del-idx="${i}" data-vid-del-job="${esc(v[4] || "")}" style="color:var(--err)"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0-1 14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2L4 6h16Z"/></svg><span>Excluir vídeo</span></div>`;
   };
 
   function videoGrids(fmt, view, filt) {
@@ -296,17 +296,15 @@ window.CKV = (function () {
         <label class="view-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <input id="lSearch" placeholder="Buscar mensagem, serviço ou trace ID" /></label>
         <select class="set-select" id="lLevel"><option>Todos os níveis</option><option>CRITICAL</option><option>ERROR</option><option>WARN</option><option>INFO</option></select>
-        <select class="set-select" id="lSvc"><option>Todos os serviços</option>${[...new Set(D.LOGS.map(l => l.svc))].map(s => `<option>${s}</option>`).join("")}</select>
+        <select class="set-select" id="lSvc"><option>Todos os serviços</option></select>
         <div class="view-filters-spacer"></div>
-        <span class="rows-count" id="lCount">${D.LOGS.length} linhas</span>
+        <button class="btn sm" type="button" id="lRefresh">Atualizar</button>
+        <span class="rows-count" id="lCount">Carregando…</span>
       </div>
-      <div class="console" id="logBody">${logRows(D.LOGS)}</div>
+      <div class="console" id="logBody"><div class="empty"><div class="empty-t">Carregando eventos reais…</div><div class="empty-s">Consultando o Gateway local.</div></div></div>
       <div class="grid2" style="margin-top:20px">
-        ${chartCard("Trace tr_9f2b41c8 — geração de vídeo", "total 3,4 s", `<div class="trace">${D.TRACE.map(t =>
-          `<div class="trace-row"><span class="trace-name">${t.name}</span>
-            <span class="trace-track"><span class="trace-fill ${t.slow ? "slow" : ""}" style="width:${(t.ms / 3500 * 100).toFixed(1)}%"></span></span>
-            <span class="trace-ms">${t.ms < 1000 ? t.ms + "ms" : (t.ms / 1000).toFixed(1).replace(".", ",") + "s"}</span></div>`).join("")}</div>`)}
-        ${chartCard("Erros por hora", "últimas 24 h", bars(D.series(91, 24, 100, -0.1, 0.8), "var(--err)"))}
+        <div class="card" id="logTraceCard"><div class="card-hd"><span class="card-title">Trace mais recente</span></div><div class="card-bd" id="logTraceBody"><div class="card-note">Aguardando eventos.</div></div></div>
+        <div class="card" id="logSummaryCard"><div class="card-hd"><span class="card-title">Resumo dos eventos</span></div><div class="card-bd" id="logSummaryBody"><div class="card-note">Aguardando eventos.</div></div></div>
       </div>`;
   }
   function logRows(rows) {
@@ -415,14 +413,16 @@ window.CKV = (function () {
       </div>`;
     const ytIcon = `<svg viewBox="0 0 24 24" width="18" height="18" fill="#fff"><path d="M9 7.5v9l8-4.5-8-4.5Z"/></svg>`;
     const tkIcon = `<svg viewBox="0 0 24 24" width="17" height="17" fill="#fff"><path d="M16.6 5.8c-.7-.7-1.1-1.7-1.1-2.7h-2.9v12.6c0 1.3-1.1 2.4-2.4 2.4a2.4 2.4 0 1 1 0-4.8c.2 0 .5 0 .7.1V10.3a5.3 5.3 0 0 0-.7 0 5.3 5.3 0 1 0 5.3 5.3V9.1a7 7 0 0 0 4.1 1.3V7.5c-1.1 0-2.1-.4-3-1.1a4.8 4.8 0 0 1 0-.6Z"/></svg>`;
-    return `<div style="display:flex;align-items:center;gap:14px;width:100%">
-      <div style="flex:1"><div class="view-hd-title">Canais</div><div class="view-hd-sub">Contas conectadas, plataformas e métricas de publicação</div></div>
-      <div style="display:flex;gap:12px">${stat("#dc2626", "Canais YouTube", yt, ytIcon)}${stat("#000000", "Canais TikTok", tk, tkIcon)}</div>
+    return `<div class="channel-head" style="display:flex;align-items:center;gap:14px;width:100%">
+      <div style="flex:1;font-size:13px;color:var(--text-muted)">Contas conectadas, plataformas e métricas de publicação</div>
+      <div class="channel-head-stats" style="display:flex;gap:12px">${stat("#dc2626", "Canais YouTube", yt, ytIcon)}${stat("#000000", "Canais TikTok", tk, tkIcon)}</div>
     </div>`;
   }
   const CH_STATUS = { connected: ["active", "Conectado"], pending: ["pending", "Aguardando login"], expired: ["past_due", "Expirado"] };
-  const IMAGE_SOURCES = [["", "Padrão das Configurações"], ["stock", "Banco de imagens (Pexels, Pixabay ou Coverr)"], ["ai_images", "Gerador de imagens da NVIDIA (FLUX)"]];
   const CH_LANGS = [["pt-BR", "Português (Brasil)"], ["en-US", "English (US)"], ["es-ES", "Español"], ["de-DE", "Deutsch"]];
+  const IMAGE_SOURCES = [["", "Padrão das Configurações"], ["stock", "Banco de imagens (Pexels, Pixabay ou Coverr)"], ["ai_images", "Imagens geradas por IA (modelo da função Imagem)"], ["ai_video", "Vídeos gerados por IA (modelo da função Vídeo)"], ["mixed_images", "Banco + imagens de IA"], ["mixed_video", "Banco + vídeos de IA"]];
+  const AI_MIX_RULES = [["", "Padrão das Configurações"], ["fallback", "Só quando o banco não tiver cena boa"], ["agent", "O agente escolhe as cenas difíceis para o banco"], ["ratio", "Uma proporção fixa das cenas"]];
+  const CH_VOICES = [["pt-BR-FranciscaNeural", "Português (Brasil) — Francisca (F)"], ["pt-BR-AntonioNeural", "Português (Brasil) — Antonio (M)"], ["en-US-JennyNeural", "English (US) — Jenny (F)"], ["en-US-GuyNeural", "English (US) — Guy (M)"], ["es-ES-ElviraNeural", "Español — Elvira (F)"], ["es-ES-AlvaroNeural", "Español — Álvaro (M)"], ["de-DE-KatjaNeural", "Deutsch — Katja (F)"], ["de-DE-ConradNeural", "Deutsch — Conrad (M)"]];
   function chStatus(status) {
     const [dot, label] = CH_STATUS[status] || CH_STATUS.expired;
     return `<span class="status-pill"><span class="status-dot ${dot}"></span>${label}</span>`;
@@ -436,7 +436,7 @@ window.CKV = (function () {
         <div class="view-filters-spacer"></div><span class="rows-count" id="chCount">${rows.length} canais</span>
         <button class="btn primary sm" id="newChBtn">+ Conectar canal</button>
       </div>
-      <div class="tablewrap"><table>
+      <div class="tablewrap"><table class="channel-table">
         <thead><tr><th>Canal</th><th>Plataforma</th><th class="num">Seguidores</th><th class="num">Vídeos</th><th class="num">Views totais</th><th>Idioma</th><th>Status</th></tr></thead>
         <tbody id="chBody">${rows.length ? canalRows(rows) : empty}</tbody>
       </table></div>`;
@@ -456,7 +456,12 @@ window.CKV = (function () {
     return D.CHANNELS.find(x => x.id === id) || null;
   }
   function newCanalRec() {
-    return { platform: "YouTube", niche: "", language: "pt-BR", persona: "", visual_style: "", image_source: "" };
+    const media = { voice_name: "pt-BR-FranciscaNeural", voice_rate: 1, voice_volume: 1, subtitle_enabled: true, text_fore_color: "#FFFFFF", stroke_color: "#000000", stroke_width: 1.5 };
+    return { platform: "YouTube", niche: "", language: "pt-BR", persona: "", visual_style: "", image_source: "", ai_mix_rule: "", thumbnail_prompt: "", publish_privacy: "private", visual_guides: { short: "", long: "" }, voice_name: media.voice_name, voice_rate: media.voice_rate, voice_volume: media.voice_volume, subtitle_enabled: media.subtitle_enabled, subtitle_position: "bottom", font_size: 56, text_fore_color: media.text_fore_color, stroke_color: media.stroke_color, stroke_width: media.stroke_width,
+      video_defaults: {
+        short: { ...media, subtitle_position: "center", font_size: 64, paragraph_number: 5, video_count: 1, video_clip_duration: 4, video_concat_mode: "script", video_transition_mode: "", video_clip_speed: 1, bgm_type: "", bgm_volume: 0.2 },
+        long: { ...media, subtitle_position: "bottom", font_size: 48, target_minutes: 8, video_clip_duration: 6, video_concat_mode: "script", video_transition_mode: "", video_clip_speed: 1, bgm_type: "", bgm_volume: 0.2 },
+      } };
   }
   function canal(c, tab, editing, isNew) {
     editing = editing || isNew;
@@ -465,12 +470,78 @@ window.CKV = (function () {
     const txt = (f, v, ph) => editing
       ? `<input class="np-input" style="width:100%" data-cfield="${f}" value="${esc(v)}" placeholder="${ph || ""}" />`
       : esc(v || "—");
+    const area = (f, v, ph, max = 4000) => editing
+      ? `<textarea class="np-input" style="width:100%;min-height:150px;resize:vertical" data-cfield="${f}" maxlength="${max}" placeholder="${ph || ""}">${esc(v)}</textarea>`
+      : `<span style="white-space:pre-wrap">${esc(v || "Nenhum prompt de sistema configurado.")}</span>`;
     const sel = (f, v, opts) => editing
       ? `<select class="set-select" style="width:100%" data-cfield="${f}">${opts.map(([val, label]) => `<option value="${val}" ${val === v ? "selected" : ""}>${label}</option>`).join("")}</select>`
       : esc((opts.find(o => o[0] === v) || [v, v])[1]);
-    const area = (f, v, ph) => editing
-      ? `<textarea class="np-input" rows="5" style="width:100%;resize:vertical" data-cfield="${f}" placeholder="${ph}">${esc(v)}</textarea>`
-      : `<div style="white-space:pre-wrap">${esc(v || "—")}</div>`;
+    const profileField = (label, value) => `<div><label class="dr-sec" style="margin:0 0 7px">${label}</label><div class="channel-profile-value">${value}</div></div>`;
+    const videoDefaults = c.video_defaults || newCanalRec().video_defaults;
+    const videoSelect = (format, field, current, options) => editing
+      ? `<select class="set-select" style="width:100%" data-vfield="${format}.${field}">${options.map(([value, label]) => `<option value="${value}" ${String(value) === String(current) ? "selected" : ""}>${label}</option>`).join("")}</select>`
+      : esc((options.find(([value]) => String(value) === String(current)) || [current, current])[1]);
+    const videoNumber = (format, field, current, min, max, step = "1") => editing
+      ? `<input class="np-input" style="width:100%" data-vfield="${format}.${field}" type="number" min="${min}" max="${max}" step="${step}" value="${esc(current)}" />`
+      : esc(current);
+    const videoProfileFields = format => {
+      const current = videoDefaults[format] || newCanalRec().video_defaults[format];
+      const duration = format === "short"
+        ? profileField("Duração alvo", videoSelect(format, "paragraph_number", current.paragraph_number, [[4, "60 s"], [5, "75 s"], [6, "90 s"]]))
+        : profileField("Duração alvo", videoSelect(format, "target_minutes", current.target_minutes, [[5, "5 minutos"], [8, "8 minutos"], [10, "10 minutos"], [15, "15 minutos"]]));
+      // Keep every language in the DOM: changing the language while editing must
+      // reveal its voices without re-rendering the channel form.
+      const voiceOptions = CH_VOICES;
+      const subtitleEnabled = editing
+        ? `<label style="display:flex;align-items:center;gap:7px;height:34px"><input type="checkbox" class="cbx" data-vfield="${format}.subtitle_enabled" ${current.subtitle_enabled ? "checked" : ""} /> Ativadas por padrão</label>`
+        : esc(current.subtitle_enabled ? "Ativadas" : "Desativadas");
+      return `
+        <div class="dr-sec" style="margin:4px 0 10px">Voz e legendas</div>
+        <div class="grid2 channel-profile-grid" style="margin:0 0 18px">
+          ${profileField("Voz sintética padrão", videoSelect(format, "voice_name", current.voice_name, voiceOptions))}
+          ${profileField("Velocidade da voz", videoSelect(format, "voice_rate", current.voice_rate, [[0.8, "0.8×"], [1, "1.0×"], [1.2, "1.2×"], [1.5, "1.5×"]]))}
+          ${profileField("Volume da voz", videoSelect(format, "voice_volume", current.voice_volume, [[0.6, "60%"], [1, "100%"], [1.5, "150%"], [2, "200%"]]))}
+          ${profileField("Legendas", subtitleEnabled)}
+          ${profileField("Posição da legenda", videoSelect(format, "subtitle_position", current.subtitle_position, [["bottom", "Inferior"], ["center", "Centro"], ["top", "Superior"]]))}
+          ${profileField("Tamanho da legenda", videoNumber(format, "font_size", current.font_size, 12, 120))}
+          ${profileField("Espessura da borda", videoNumber(format, "stroke_width", current.stroke_width, 0, 10, "0.1"))}
+          ${profileField("Cor do texto", editing ? `<input class="np-input" style="width:100%" data-vfield="${format}.text_fore_color" value="${esc(current.text_fore_color)}" />` : esc(current.text_fore_color))}
+          ${profileField("Cor da borda", editing ? `<input class="np-input" style="width:100%" data-vfield="${format}.stroke_color" value="${esc(current.stroke_color)}" />` : esc(current.stroke_color))}
+        </div>
+        <div class="dr-sec" style="margin:4px 0 10px">Parâmetros de vídeo</div>
+        <div class="grid2 channel-profile-grid" style="margin:0">
+          ${duration}
+          ${profileField("Duração de cada clipe", videoNumber(format, "video_clip_duration", current.video_clip_duration, 1, 30) + " s")}
+          ${format === "short" ? profileField("Vídeos gerados", videoSelect(format, "video_count", current.video_count, [[1, "1"], [2, "2"], [3, "3"], [4, "4"], [5, "5"]])) : ""}
+          ${profileField("Imagens", videoSelect(format, "video_concat_mode", current.video_concat_mode, [["script", "Seguir o roteiro"], ["random", "Aleatória"]]))}
+          ${profileField("Transição", videoSelect(format, "video_transition_mode", current.video_transition_mode, [["", "Nenhuma"], ["Shuffle", "Aleatória"], ["FadeIn", "Fade in"], ["FadeOut", "Fade out"], ["SlideIn", "Slide in"], ["SlideOut", "Slide out"], ["ZoomIn", "Zoom in"], ["ZoomOut", "Zoom out"]]))}
+          ${profileField("Velocidade do clipe", videoSelect(format, "video_clip_speed", current.video_clip_speed, [[0.8, "0.8×"], [1, "1.0×"], [1.2, "1.2×"], [1.5, "1.5×"]]))}
+          ${profileField("Trilha sonora (BGM)", videoSelect(format, "bgm_type", current.bgm_type, [["", "Sem música de fundo"], ["random", "Aleatória"]]))}
+          ${profileField("Volume da música", videoSelect(format, "bgm_volume", current.bgm_volume, [[0.1, "10%"], [0.2, "20%"], [0.4, "40%"], [0.6, "60%"]]))}
+        </div>
+        <div style="margin-top:18px"><label class="dr-sec" style="display:block;margin-bottom:7px">Guia visual deste formato</label>
+          <div class="card-note" style="margin-bottom:7px">Descreva o estilo desejado e elementos que devem ser evitados. O curador confere cada imagem e clipe com este guia.</div>
+          ${editing ? `<textarea class="np-input" style="width:100%;min-height:100px;resize:vertical" data-visual-guide="${format}" maxlength="2000">${esc((c.visual_guides || {})[format] || "")}</textarea>` : `<div style="white-space:pre-wrap">${esc((c.visual_guides || {})[format] || "Nenhum guia visual definido.")}</div>`}
+        </div>`;
+    };
+    const videoProfile = () => {
+      const formats = c.platform === "TikTok" ? [["short", "Shorts"]] : [["short", "Shorts"], ["long", "Vídeo longo"]];
+      return `<div class="card" style="margin:14px 0 0;grid-column:1/-1;width:100%"><div class="card-hd"><span class="card-title">Configuração por formato</span></div>
+        <div class="card-bd"><div class="view-tabs" data-channel-video-tabs style="margin:0 0 14px">${formats.map(([format, label], index) => `<button class="view-tab ${index === 0 ? "is-active" : ""}" type="button" data-channel-video-tab="${format}">${label}</button>`).join("")}</div>
+          ${formats.map(([format], index) => `<div data-channel-video-pane="${format}"${index ? " hidden" : ""}>${videoProfileFields(format)}</div>`).join("")}
+        </div></div>`;
+    };
+    const profile = (fullRow = false) => `
+      <div class="card" style="margin:14px 0 0;${fullRow ? "grid-column:1/-1;width:100%" : "max-width:760px"}"><div class="card-hd"><span class="card-title">Idioma e publicação</span></div>
+        <div class="card-bd"><div class="grid2 ${fullRow ? "channel-profile-grid" : ""}" style="margin:0">
+          ${profileField("Idioma da narração padrão", sel("language", c.language, CH_LANGS))}
+          ${profileField("Visibilidade padrão", sel("publish_privacy", c.publish_privacy || "private", [["private", "Sempre como privado"], ["public", "Sempre como público"]]))}
+          ${profileField("Persona e tom do canal", editing ? area("persona", c.persona || "", "Descreva a voz e o público do canal.", 2000) : esc(c.persona || "Não configurada."))}
+          ${profileField("Origem das imagens", sel("image_source", c.image_source || "", IMAGE_SOURCES))}
+          ${profileField("Quando usar IA (origens mistas)", sel("ai_mix_rule", c.ai_mix_rule || "", AI_MIX_RULES))}
+          ${profileField("Estilo visual", editing ? area("visual_style", c.visual_style || "", "Ex.: cinematic editorial illustration, teal and orange palette.", 1000) : esc(c.visual_style || "Não configurado."))}
+          ${profileField("Prompt padrão de thumbnail", editing ? area("thumbnail_prompt", c.thumbnail_prompt || "", "Descreva a identidade recorrente das thumbnails.", 1000) : esc(c.thumbnail_prompt || "Não configurado."))}
+        </div></div></div>`;
     const kpi = (label, value) => `<div class="kpi" style="cursor:default"><div class="kpi-label">${label}</div><div class="kpi-value">${D.fmtInt(value || 0)}</div></div>`;
     const panes = {
       dados: isNew ? `
@@ -479,11 +550,13 @@ window.CKV = (function () {
           <div class="card-bd" style="display:flex;flex-direction:column;gap:16px">
             <div class="md-field"><label>Plataforma</label>${sel("platform", c.platform, [["YouTube", "YouTube (Shorts e vídeos longos)"], ["TikTok", "TikTok (via Upload-Post)"]])}</div>
             <div class="md-field"><label>Nicho do canal</label>${txt("niche", c.niche, "Ex: Curiosidades, Histórias Reais, Tecnologia")}</div>
-            <div class="md-field"><label>Idioma dos vídeos</label>${sel("language", c.language, CH_LANGS)}</div>
+            <div class="md-field"><label>Prompt de sistema do canal</label>${area("system_prompt", c.system_prompt, "Defina tom, público, estrutura, vocabulário e regras deste canal.")}</div>
+            ${profile()}
+            ${videoProfile()}
             <div class="card-note" style="font-family:inherit;line-height:1.55">
               <b>YouTube:</b> abre o login do Google em outra aba; escolha o canal e autorize. Nome, @handle e inscritos vêm do próprio YouTube.<br>
               <b>TikTok:</b> exige a chave Upload-Post em Configurações; abre a página do Upload-Post para você entrar na conta TikTok.<br>
-              Os vídeos são sempre publicados como <b>privados</b>.
+              A visibilidade padrão pode ser alterada neste perfil antes de conectar o canal.
             </div>
           </div></div>` : `
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px">
@@ -494,25 +567,17 @@ window.CKV = (function () {
               <dt>Plataforma</dt><dd>${esc(c.platform)}</dd>
               <dt>Handle</dt><dd>${esc(c.handle || "—")}</dd>
               <dt>Nicho</dt><dd>${txt("niche", c.niche, "Ex: Curiosidades")}</dd>
-              <dt>Idioma</dt><dd>${sel("language", c.language, CH_LANGS)}</dd>
+              <dt>Prompt de sistema</dt><dd>${area("system_prompt", c.system_prompt, "Defina tom, público, estrutura, vocabulário e regras deste canal.")}</dd>
               <dt>Status</dt><dd>${chStatus(c.status)}</dd>
             </dl></div></div>
-          <div class="card" style="margin-bottom:0;grid-column:1/-1">
-            <div class="card-hd"><span class="card-title">Identidade do canal</span></div>
-            <div class="card-bd" style="display:flex;flex-direction:column;gap:16px">
-              <div class="card-note" style="font-family:inherit">Aplicada automaticamente em todo vídeo gerado para este canal (roteiro, imagens de IA, buscas de filmagem e thumbnail), por cima do que estiver na tela do Gerador.</div>
-              <div class="md-field"><label>Persona e tom (roteiro)</label>${area("persona", c.persona, "Ex: Narrador direto e bem-humorado, fala com o público como um amigo, frases curtas, sem jargão, sempre abre com uma pergunta.")}</div>
-              <div class="md-field"><label>Origem das imagens do vídeo</label>${sel("image_source", c.image_source || "", IMAGE_SOURCES)}</div>
-              <div class="md-field"><label>Estilo visual (em inglês)</label>${area("visual_style", c.visual_style, "Ex: dark moody cinematic, teal and orange palette, soft rim lighting, 35mm film grain.")}</div>
-            </div></div>
-          ${c.platform === "YouTube" ? kpi("Inscritos", c.followers) + kpi("Vídeos", c.videos) + kpi("Views totais", c.views) : ""}
+          ${profile(true)}${videoProfile()}${c.platform === "YouTube" ? kpi("Inscritos", c.followers) + kpi("Vídeos", c.videos) + kpi("Views totais", c.views) : ""}
         </div>`,
       conexao: `
         <div class="card" style="margin-bottom:0;max-width:560px"><div class="card-hd"><span class="card-title">Conexão</span></div>
           <div class="card-bd"><dl class="kv">
             <dt>Status</dt><dd>${chStatus(c.status)}</dd>
             <dt>Via</dt><dd>${c.platform === "TikTok" ? "Upload-Post" : "Google OAuth (YouTube Data API)"}</dd>
-            <dt>Publicação</dt><dd>Sempre como <b>privado</b></dd>
+            <dt>Publicação</dt><dd>Sempre como <b>${c.publish_privacy === "public" ? "público" : "privado"}</b></dd>
           </dl>
           <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn sm primary" data-ch-act="reconnect">Reconectar</button>
@@ -743,35 +808,32 @@ window.CKV = (function () {
   }
 
   function logDrawer(l) {
+    const spans = Array.isArray(l.spans) ? l.spans : [];
+    const maxDuration = Math.max(1, ...spans.map(span => Number(span.duration_ms) || 0), Number(l.duration_ms) || 0);
+    const traceHtml = spans.length ? spans.map(span => `
+          <div class="trace-row"><span class="trace-name">${esc(span.name || span.service || "etapa")}</span>
+            <span class="trace-track"><span class="trace-fill ${(Number(span.status_code) || 0) >= 400 ? "slow" : ""}" style="width:${Math.max(2, (Number(span.duration_ms) || 0) / maxDuration * 100).toFixed(1)}%"></span></span>
+            <span class="trace-ms">${Number(span.duration_ms || 0).toLocaleString("pt-BR")}ms</span></div>`).join("")
+      : `<div class="card-note">Esta requisição não chamou serviços externos.</div>`;
+    const timestamp = l.timestamp ? new Date(l.timestamp).toLocaleString("pt-BR") : "—";
     return {
       title: l.lvl === "INFO" ? "Evento de sistema" : "Falha em " + l.svc,
-      sub: `${l.msg}`,
+      sub: esc(l.msg),
       body: `
         <div class="dr-sec">Contexto</div>
         <dl class="kv">
           <dt>Nível</dt><dd><span class="log-lvl ${l.lvl}">${l.lvl}</span></dd>
-          <dt>Serviço</dt><dd class="mono">${l.svc}</dd>
-          <dt>Horário</dt><dd class="mono">${l.ts} · 04/09/2026</dd>
-          <dt>Organização</dt><dd>${l.org}</dd>
-          <dt>Usuário</dt><dd class="mono">${esc(l.user)}</dd>
-          <dt>Modelo</dt><dd class="mono">${l.model}</dd>
-          <dt>Trace ID</dt><dd class="mono">${l.trace}</dd>
-          <dt>Request ID</dt><dd class="mono">rq_${l.trace.slice(3, 11)}</dd>
-          <dt>Tentativas</dt><dd class="mono">${l.retries}</dd>
+          <dt>Serviço</dt><dd class="mono">${esc(l.svc)}</dd>
+          <dt>Horário</dt><dd class="mono">${esc(timestamp)}</dd>
+          <dt>Método</dt><dd class="mono">${esc(l.method || "—")}</dd>
+          <dt>Rota</dt><dd class="mono">${esc(l.path || "—")}</dd>
+          <dt>Status HTTP</dt><dd class="mono">${esc(l.status_code ?? "—")}</dd>
+          <dt>Duração</dt><dd class="mono">${Number(l.duration_ms || 0).toLocaleString("pt-BR")} ms</dd>
+          <dt>Trace ID</dt><dd class="mono">${esc(l.trace || "—")}</dd>
         </dl>
         <div class="dr-sec">Trace</div>
-        <div class="trace">${D.TRACE.map(t => `
-          <div class="trace-row"><span class="trace-name">${t.name}</span>
-            <span class="trace-track"><span class="trace-fill ${t.slow ? "slow" : ""}" style="width:${(t.ms / 2200 * 100).toFixed(1)}%"></span></span>
-            <span class="trace-ms">${t.ms < 1000 ? t.ms + "ms" : (t.ms / 1000).toFixed(1).replace(".", ",") + "s"}</span></div>`).join("")}</div>
-        <div class="dr-sec">Stack trace</div>
-        <pre style="font-family:var(--font-mono);font-size:11.5px;color:var(--ink-2);background:var(--rail-2);border:1px solid var(--border);border-radius:8px;padding:12px;overflow-x:auto;margin:0">at ProviderClient.stream (ai-gateway/providers/openai.ts:212)
-at RetryPolicy.execute (ai-gateway/retry.ts:64)
-at RagQueryHandler.answer (rag/query.ts:118)
-at HttpRouter.dispatch (server/router.ts:91)</pre>`,
-      footer: `<button class="btn primary" data-toast="Job reenfileirado para retry">Reprocessar</button>
-               <button class="btn" data-toast="Trace aberto no explorador">Abrir trace</button>
-               <button class="btn" data-toast="Contexto copiado para o suporte">Copiar contexto</button>`,
+        <div class="trace">${traceHtml}</div>`,
+      footer: "",
     };
   }
 
@@ -1053,102 +1115,117 @@ at HttpRouter.dispatch (server/router.ts:91)</pre>`,
     };
   }
 
-  /* ── Configurações ──────────────────────────── */
-  function configuracoes(scope) {
-    const tabs = [["ia", "Modelos e IA"], ["video", "Vídeo e Stock"], ["sistema", "Navegador e Sistema"], ["voz", "Voz e Legendas"]];
-    const tag = (ok, label) => ok
-      ? `<span class="status-pill" style="color:var(--ok)"><span class="status-dot active"></span>${label}</span>`
-      : `<span class="status-pill" style="color:var(--warn)"><span class="status-dot pending"></span>${label}</span>`;
-    const field = (label, val, opts) => `<div><label class="dr-sec" style="margin:0 0 7px">${label}</label>${opts && opts.select
-      ? `<select class="set-select" id="${opts.id}" style="width:100%">${opts.opts.map(([v, t]) => `<option value="${v}" ${v === val ? "selected" : ""}>${t}</option>`).join("")}</select>`
-      : `<input class="np-input" id="${opts && opts.id || ""}" style="width:100%" type="${opts && opts.type || "text"}" value="${esc(val)}" /></div>`}</div>`;
+  /* ── Modelo por função (Texto, Visão, Imagem, Vídeo) ─ */
+  const MODEL_FUNCTIONS = [
+    ["text", "Texto", "Roteiros, metadados, estratégia e chat — inclusive o roteiro do Short no Turbo.", [["moonshot", "Kimi (Moonshot)"], ["nvidia", "NVIDIA"], ["openrouter", "OpenRouter"]]],
+    ["vision", "Visão", "Julga as cenas na curadoria e revisa os vídeos prontos. Só aparecem modelos que aceitam imagens.", [["", "Mesmo modelo do Texto"], ["nvidia", "NVIDIA"], ["openrouter", "OpenRouter"]]],
+    ["image", "Imagem", "Gera as cenas quando a origem é \"Imagens geradas por IA\" e as miniaturas.", [["nvidia", "NVIDIA"], ["openrouter", "OpenRouter"]]],
+    ["video", "Vídeo", "Gera clipes quando a origem é \"Vídeos gerados por IA\". Cada clipe é cobrado por segundo no OpenRouter.", [["", "Desativado"], ["openrouter", "OpenRouter"]]],
+  ];
+  const PROVIDER_NAMES = { moonshot: "Moonshot", nvidia: "NVIDIA", openrouter: "OpenRouter" };
+
+  function functionChoice(prov, fn) {
+    if (!prov) return { provider: fn === "text" ? "moonshot" : fn === "image" ? "nvidia" : "", model: "" };
+    if (fn === "text") {
+      const provider = prov.llm_provider || "moonshot";
+      return { provider, model: provider === "nvidia" ? prov.nvidia_text_model : provider === "openrouter" ? prov.openrouter_text_model : prov.moonshot_model || "" };
+    }
+    const saved = (prov.functions || {})[fn] || {};
+    return { provider: saved.provider || "", model: saved.model || "" };
+  }
+
+  function functionModelOptions(catalog, selected) {
+    if (!catalog) return `<option value="">Escolha o provedor ao lado primeiro</option>`;
+    const models = catalog.models || [];
+    // A saved model the provider no longer lists is not offered; the browser then selects the first one.
+    return models.map(model => `<option value="${esc(model.id)}" ${model.id === selected ? "selected" : ""}>${esc(model.label)}${model.capabilities && model.capabilities.image && model.capabilities.text ? " · imagem" : ""}</option>`).join("")
+      || `<option value="">Nenhum modelo disponível</option>`;
+  }
+
+  function functionNote(fn, provider, catalog, selected) {
+    if (!provider) return fn === "vision" ? "Usa o modelo de Texto (precisa aceitar imagens)." : "Escolha um provedor para ativar.";
+    if (fn === "text" && provider === "moonshot") return "Ex.: kimi-k3, kimi-k2.6 — a lista exata depende do plano da sua conta.";
+    const name = PROVIDER_NAMES[provider] || provider;
+    if (!catalog || catalog.catalog_status !== "available") return catalog && catalog.catalog_status === "unauthorized" ? `A ${name} recusou a chave configurada.` : `Não foi possível consultar os modelos da ${name} agora.`;
+    const chosen = (catalog.models || []).find(model => model.id === selected);
+    if (selected && !chosen) return `O modelo salvo (${selected}) saiu da ${name}. Escolha outro e salve.`;
+    return [`${(catalog.models || []).length} modelos disponíveis agora.`, chosen && chosen.description].filter(Boolean).join(" ");
+  }
+
+  /* ── Configurações (design: Configuracoes.dc.html — lista agrupada, uma página só) ── */
+  // bindConfigSettings (moneyprinter-runtime.js) finds every field by id, so ids here must not change.
+  function configuracoes() {
     const prov = D.__providers;
-    const panes = {
-      ia: `
-        <div class="dr-sec" style="margin-top:0">Provedor de IA</div>
-        <div class="card-note" style="margin:6px 0 14px;font-family:inherit">Usado para roteiro, metadados, palavras-chave, estratégia e recomendações — inclusive o roteiro do Short, escrito pelo Turbo.</div>
-        ${field("Provedor de IA", prov && prov.llm_provider || "moonshot", { select: true, id: "cfgLlmProvider", opts: [["moonshot", "Kimi (Moonshot)"], ["nvidia", "NVIDIA"]] })}
-        <div class="dr-sec" style="margin-top:20px">Kimi (Moonshot)</div>
-        <div class="grid2">
-          <div><label class="dr-sec" style="margin:0 0 7px">Chave Moonshot/Kimi ${prov ? tag(!!prov.moonshot, prov.moonshot ? "Configurada" : "Não configurada") : ""}</label>
-            <input class="np-input" id="cfgMoonshotKey" style="width:100%" type="password" placeholder="${prov && prov.moonshot ? "•••••••• (deixe em branco para manter)" : "sk-..."}" autocomplete="off" />
-            <div class="card-note" id="cfgMoonshotKeyStatus" style="margin-top:5px;min-height:14px"></div></div>
-          <div><label class="dr-sec" style="margin:0 0 7px">Modelo Moonshot/Kimi</label>
-            <input class="np-input" id="cfgMoonshotModel" style="width:100%" value="${esc(prov && prov.moonshot_model || "")}" placeholder="kimi-k3 (padrão)" autocomplete="off" />
-            <div class="card-note" style="margin-top:6px;font-family:inherit">Ex.: kimi-k3, kimi-k2.6 — a lista exata depende do plano da sua conta.</div></div>
-        </div>
-        <div class="dr-sec" style="margin-top:20px">NVIDIA</div>
-        <div class="grid2">
-          <div><label class="dr-sec" style="margin:0 0 7px">Chave NVIDIA ${prov ? tag(!!prov.nvidia, prov.nvidia ? "Configurada" : "Não configurada") : ""}</label>
-            <input class="np-input" id="cfgNvidiaKey" style="width:100%" type="password" placeholder="${prov && prov.nvidia ? "•••••••• (deixe em branco para manter)" : "nvapi-..."}" autocomplete="off" />
-            <div class="card-note" id="cfgNvidiaKeyStatus" style="margin-top:5px;min-height:14px"></div></div>
-          <div><label class="dr-sec" style="margin:0 0 7px">Modelo de texto</label>
-            <input class="np-input" id="cfgNvidiaTextModel" style="width:100%" value="${esc(prov && prov.nvidia_text_model || "")}" placeholder="google/gemma-4-31b-it" autocomplete="off" /></div>
-        </div>
-        <div class="card-note" style="margin-top:10px;font-family:inherit">Salvar grava direto em <code>runtime/moneyprinter/config.toml</code>. Trocar o provedor de IA também reconfigura o roteiro do Short no Turbo. É preciso reiniciar o container para aplicar: <code>docker compose restart moneyprinterturbo</code>.</div>`,
-      video: `
-        <div class="dr-sec" style="margin-top:0">Filmagens e stock</div>
-        <div class="card-note" style="margin:6px 0 14px;font-family:inherit">Fonte padrão usada para buscar as filmagens. Configure a chave de quem for usar antes de selecionar.</div>
-        <div class="grid2" style="margin-top:10px">
-          ${field("Fonte de vídeo padrão", "pexels", { select: true, id: "cfgVideoSource", opts: [["pexels", "Pexels"], ["pixabay", "Pixabay"], ["coverr", "Coverr"], ["ai_images", "Imagens geradas por IA (NVIDIA FLUX)"]] })}
-          ${field("Duração padrão do clipe (s)", "5", { id: "cfgDuration", type: "number" })}
-          ${field("Cenas por vídeo (padrão)", "5", { id: "cfgParagraphs", type: "number" })}
-        </div>
-        <div class="grid2" style="margin-top:14px">
-          <div><label class="dr-sec" style="margin:0 0 7px">Chave Pexels ${prov ? tag(!!prov.pexels, prov.pexels ? "Configurada" : "Não configurada") : ""}</label>
-            <input class="np-input" id="cfgPexelsKey" style="width:100%" type="password" placeholder="${prov && prov.pexels ? "•••••••• (deixe em branco para manter)" : "cole a chave aqui"}" autocomplete="off" />
-            <div class="card-note" id="cfgPexelsKeyStatus" style="margin-top:5px;min-height:14px"></div></div>
-          <div><label class="dr-sec" style="margin:0 0 7px">Chave Pixabay ${prov ? tag(!!prov.pixabay, prov.pixabay ? "Configurada" : "Não configurada") : ""}</label>
-            <input class="np-input" id="cfgPixabayKey" style="width:100%" type="password" placeholder="${prov && prov.pixabay ? "•••••••• (deixe em branco para manter)" : "cole a chave aqui"}" autocomplete="off" />
-            <div class="card-note" id="cfgPixabayKeyStatus" style="margin-top:5px;min-height:14px"></div></div>
-          <div><label class="dr-sec" style="margin:0 0 7px">Chave Coverr ${prov ? tag(!!prov.coverr, prov.coverr ? "Configurada" : "Não configurada") : ""}</label>
-            <input class="np-input" id="cfgCoverrKey" style="width:100%" type="password" placeholder="${prov && prov.coverr ? "•••••••• (deixe em branco para manter)" : "cole a chave aqui"}" autocomplete="off" />
-            <div class="card-note" id="cfgCoverrKeyStatus" style="margin-top:5px;min-height:14px"></div></div>
-        </div>
-        <div class="dr-sec" style="margin-top:20px">Publicação (Upload-Post)</div>
-        <div class="grid2" style="margin-top:10px">
-          <div><label class="dr-sec" style="margin:0 0 7px">Chave Upload-Post ${prov ? tag(!!prov.upload_post, prov.upload_post ? "Configurada" : "Não configurada") : ""}</label>
-            <input class="np-input" id="cfgUploadPostKey" style="width:100%" type="password" placeholder="${prov && prov.upload_post ? "•••••••• (deixe em branco para manter)" : "cole a chave aqui"}" autocomplete="off" />
-            <div class="card-note" id="cfgUploadPostKeyStatus" style="margin-top:5px;min-height:14px"></div></div>
-          <div><label class="dr-sec" style="margin:0 0 7px">Usuário Upload-Post</label>
-        <div class="card-note" style="margin:6px 0 14px;font-family:inherit">O modelo de visão é usado em "Revisar imagens com IA" (painel de publicação) e o de imagem na aba "Thumbnail" de Shorts e Vídeos longos.</div>
-            <input class="np-input" id="cfgUploadPostUser" style="width:100%" value="${esc(prov && prov.upload_post_username || "")}" placeholder="nome de usuário" autocomplete="off" /></div>
-        </div>
-        <div class="card-note" style="margin-top:10px;font-family:inherit">A chave Upload-Post é usada para conectar canais TikTok em <a href="#" data-view="clientes" style="color:var(--accent)">Canais</a>.</div>
-        <div class="card-note" style="margin-top:10px;font-family:inherit">Salvar grava direto em <code>runtime/moneyprinter/config.toml</code>. É preciso reiniciar o container para aplicar: <code>docker compose restart moneyprinterturbo</code>.</div>`,
-      sistema: `
-        <div class="dr-sec" style="margin-top:0">Navegador e sistema</div>
-          <div><label class="dr-sec" style="margin:0 0 7px">Modelo de visão (revisão de imagens)</label>
-            <input class="np-input" id="cfgNvidiaVisionModel" style="width:100%" value="${esc(prov && prov.nvidia_vision_model || "")}" placeholder="google/diffusiongemma-26b-a4b-it" autocomplete="off" /></div>
-          <div><label class="dr-sec" style="margin:0 0 7px">Modelo de imagem (thumbnail)</label>
-            <input class="np-input" id="cfgNvidiaImageModel" style="width:100%" value="${esc(prov && prov.nvidia_image_model || "")}" placeholder="black-forest-labs/flux.1-dev" autocomplete="off" /></div>
-        <div class="grid2" style="margin-top:10px">
-          ${field("Idioma da interface", "Português (Brasil)", { select: true, opts: [["pt-BR", "Português (Brasil)"], ["en-US", "English (US)"], ["es-ES", "Español"], ["de-DE", "Deutsch"]] })}
-          ${field("Fuso horário", "América/São Paulo (GMT-3)", { select: true, opts: [["america_sp", "América/São Paulo (GMT-3)"], ["utc", "UTC"]] })}
-          <div><label class="dr-sec" style="margin:0 0 7px">Tema</label><label style="display:flex;align-items:center;gap:7px;height:34px"><input type="checkbox" class="cbx" /> Modo escuro</label></div>
-          ${field("Perfil do navegador (automação)", "Padrão do sistema")}
-        </div>`,
-      voz: `
-        <div class="dr-sec" style="margin-top:0">Voz e legendas</div>
-        <div class="card-note" style="margin:6px 0 14px;font-family:inherit">Edge TTS ${prov ? tag(!!prov.edge_tts, "Sempre disponível") : ""} — não exige chave.</div>
-        <div class="grid2">
-          ${field("Idioma da narração padrão", "pt-BR", { select: true, id: "cfgLanguage", opts: [["pt-BR", "Português (Brasil)"], ["en-US", "English (US)"], ["es-ES", "Español"], ["de-DE", "Deutsch"]] })}
-          ${field("Voz sintética padrão", "pt-BR-FranciscaNeural", { select: true, id: "cfgVoice", opts: [["pt-BR-FranciscaNeural", "Português (Brasil) — Francisca (F)"], ["pt-BR-AntonioNeural", "Português (Brasil) — Antonio (M)"], ["en-US-JennyNeural", "English (US) — Jenny (F)"], ["en-US-GuyNeural", "English (US) — Guy (M)"], ["es-ES-ElviraNeural", "Español — Elvira (F)"], ["es-ES-AlvaroNeural", "Español — Álvaro (M)"], ["de-DE-KatjaNeural", "Deutsch — Katja (F)"], ["de-DE-ConradNeural", "Deutsch — Conrad (M)"]] })}
-          ${field("Tamanho da legenda", "56", { id: "cfgFontSize", type: "number" })}
-          ${field("Cor do texto", "#FFFFFF", { id: "cfgTextColor" })}
-          ${field("Cor da borda", "#000000", { id: "cfgStrokeColor" })}
-          <div><label class="dr-sec" style="margin:0 0 7px">Legendas</label><label style="display:flex;align-items:center;gap:7px;height:34px"><input type="checkbox" class="cbx" id="cfgSubtitleEnabled" checked /> Habilitadas por padrão</label></div>
-        </div>`,
-    };
-    const cur = scope.cfgTab && panes[scope.cfgTab] ? scope.cfgTab : "ia";
-    return `
-      <div class="card" style="margin-bottom:0">
-        <div class="card-hd"><span class="card-title">Configurações gerais</span><span class="spacer"></span>
-          <button class="btn primary sm" id="cfgSaveBtn" type="button">Salvar alterações</button></div>
-        <div class="view-tabs" id="cfgTabs" style="padding:0 18px;flex-wrap:wrap">${tabs.map(t =>
-          `<button class="view-tab ${t[0] === cur ? "is-active" : ""}" data-cfgtab="${t[0]}">${t[1]}</button>`).join("")}</div>
-        <div class="card-bd" id="cfgBody">${panes[cur]}</div>
+    const ok = (configured, yes) => prov && configured
+      ? `<span class="glist-ok"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#34C759"/><path d="M7.5 12.5l3 3 6-7" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>${yes}</span>` : "";
+    const keyRow = (id, label, configured, placeholder, href, extra) => `
+      <div class="glist-row">
+        <label for="${id}" class="glist-label">${extra || ""}${label}</label>
+        <input class="glist-input" id="${id}" type="password" placeholder="${configured ? "Salva — deixe vazio para manter" : placeholder}" autocomplete="off" />
+        ${configured ? ok(true, "Validada") : prov ? `<a class="glist-link" href="${href}" target="_blank" rel="noopener noreferrer">Obter chave ↗</a>` : ""}
+        <div class="glist-status" id="${id}Status"></div>
       </div>`;
+    const fnRow = ([fn, label, purpose, providers]) => {
+      const { provider, model } = functionChoice(prov, fn);
+      const catalog = (D.__fnModels || {})[fn];
+      const modelField = fn === "text" && provider === "moonshot"
+        ? `<input class="glist-select" id="cfgMoonshotModel" value="${esc(prov && prov.moonshot_model || "")}" placeholder="kimi-k3 (padrão)" autocomplete="off" aria-label="Modelo Moonshot/Kimi" />`
+        : `<select class="glist-select" id="cfgFn_${fn}_model" aria-label="Modelo de ${label}" ${provider ? "" : "disabled"}>${functionModelOptions(provider ? catalog : null, model)}</select>`;
+      return `
+      <div class="glist-row glist-fn">
+        <div class="glist-fn-name"><div>${label}</div><div class="glist-sub">${purpose}</div></div>
+        <select class="glist-select glist-provider" id="cfgFn_${fn}_provider" aria-label="Provedor de ${label}">${providers.map(([value, text]) => `<option value="${value}" ${value === provider ? "selected" : ""}>${text}</option>`).join("")}</select>
+        ${modelField}
+        <div class="glist-status" id="cfgFn_${fn}_note">${esc(functionNote(fn, provider, catalog, model))}</div>
+        ${fn === "text" ? `<div class="glist-status glist-test"><button class="btn sm" id="cfgNvidiaTestBtn" type="button" style="${provider === "nvidia" ? "" : "display:none"}">Testar modelo</button><span id="cfgNvidiaTestStatus"></span></div>` : ""}
+      </div>`;
+    };
+    const bank = (n, id, label, key, href) => keyRow(id, label, prov && prov[key], "Cole a chave", href, `<span class="glist-num">${n}</span>`);
+    const numRow = (id, label, value, min, max) => `
+      <div class="glist-row"><label for="${id}" class="glist-label">${label}</label>
+        <input class="glist-input" id="${id}" type="number" min="${min}" max="${max}" value="${value}" /></div>`;
+    return `<div id="cfgBody" class="glist-page">
+      <h2 class="glist-cap" id="sec-keys">Chaves de acesso</h2>
+      <div class="glist" role="group" aria-labelledby="sec-keys">
+        ${keyRow("cfgOpenrouterKey", "OpenRouter", prov && prov.openrouter, "Opcional", "https://openrouter.ai/settings/keys")}
+        ${keyRow("cfgNvidiaKey", "NVIDIA", prov && prov.nvidia, "Opcional", "https://build.nvidia.com/explore")}
+        ${keyRow("cfgMoonshotKey", "Moonshot (Kimi)", prov && prov.moonshot, "Opcional", "https://platform.kimi.ai/")}
+      </div>
+      <p class="glist-note">As chaves ficam só neste computador, e você paga direto a cada provedor. Uma chave OpenRouter serve a Texto, Visão, Imagem e Vídeo.</p>
+
+      <h2 class="glist-cap" id="sec-models">Modelo de cada função</h2>
+      <div class="glist" role="group" aria-labelledby="sec-models">${MODEL_FUNCTIONS.map(fnRow).join("")}</div>
+      <p class="glist-note">A lista vem do provedor quando esta tela abre. O roteiro do Short no Turbo usa o modelo de Texto e só muda depois de reiniciar o Turbo.</p>
+
+      <h2 class="glist-cap" id="sec-stock">Bancos de cenas, na ordem de consulta</h2>
+      <ol class="glist" aria-labelledby="sec-stock">
+        ${bank(1, "cfgPexelsKey", "Pexels", "pexels", "https://www.pexels.com/api/")}
+        ${bank(2, "cfgPixabayKey", "Pixabay", "pixabay", "https://pixabay.com/service/about/api/")}
+        ${bank(3, "cfgCoverrKey", "Coverr", "coverr", "https://api.coverr.co/docs/start/")}
+      </ol>
+      <p class="glist-note">O banco escolhido no vídeo vem primeiro. Os outros só são consultados quando ele não traz cena que sirva. Sem chave, o banco é pulado.</p>
+
+      <h2 class="glist-cap" id="sec-video">Vídeo e publicação</h2>
+      <div class="glist" role="group" aria-labelledby="sec-video">
+        <div class="glist-row"><label for="cfgVideoSource" class="glist-label">Origem padrão das cenas</label>
+          <select class="glist-select" id="cfgVideoSource">${[["pexels", "Pexels"], ["pixabay", "Pixabay"], ["coverr", "Coverr"], ["ai_images", "Imagens geradas por IA"], ["ai_video", "Vídeos gerados por IA"], ["mixed_images", "Banco + imagens de IA"], ["mixed_video", "Banco + vídeos de IA"]].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></div>
+        <div class="glist-row"><label for="cfgAiMixRule" class="glist-label">Quando usar IA nas origens mistas</label>
+          <select class="glist-select" id="cfgAiMixRule">${[["fallback", "Só quando o banco não tiver cena boa"], ["agent", "O agente escolhe as cenas difíceis para o banco"], ["ratio", "Uma proporção fixa das cenas"]].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></div>
+        ${numRow("cfgAiMixRatio", "Proporção de cenas de IA (%)", 30, 10, 90)}
+        ${numRow("cfgAiVideoMax", "Máximo de clipes de vídeo de IA por vídeo", 20, 0, 80)}
+        ${numRow("cfgDuration", "Duração de cada cena (s)", 5, 1, 30)}
+        ${numRow("cfgParagraphs", "Cenas por vídeo", 5, 1, 20)}
+        ${keyRow("cfgUploadPostKey", "Upload-Post", prov && prov.upload_post, "Opcional", "https://upload-post.com/")}
+        <div class="glist-row"><label for="cfgUploadPostUser" class="glist-label">Usuário Upload-Post</label>
+          <input class="glist-input" id="cfgUploadPostUser" value="${esc(prov && prov.upload_post_username || "")}" placeholder="nome de usuário" autocomplete="off" /></div>
+      </div>
+      <p class="glist-note">Upload-Post conecta canais TikTok em <a href="#" data-view="clientes">Canais</a>. Mudanças de cena e duração valem depois de reiniciar o Turbo. Nas origens mistas, cada cena busca primeiro no banco; a IA gera as cenas que o banco não cobre e, conforme o critério, também as que o agente escolher ou a proporção indicar. Vídeo de IA é cobrado por segundo: o máximo de clipes limita esse gasto.</p>
+
+      <div class="glist-actions">
+        <button class="btn" id="cfgDiscardBtn" type="button">Descartar</button>
+        <button class="btn primary" id="cfgSaveBtn" type="button">Salvar</button>
+      </div>
+    </div>`;
   }
 
   // ==========================================================================
@@ -1183,11 +1260,11 @@ at HttpRouter.dispatch (server/router.ts:91)</pre>`,
   // ==========================================================================
   /**
    * Renderiza o estúdio principal de criação de vídeos:
-   * - Configuração do tópico (com chips de sugestão rápida)
+   * - Configuração do tópico e seleção de canal
    * - Roteiro personalizado opcional
    * - Seleção de canal cadastrado
    * - Monitor do pipeline em tempo real com 5 etapas:
-   *   1. Roteiro IA -> 2. Keywords -> 3. Voz e Legendas -> 4. Filmagens Stock -> 5. Render HD
+   *   1. Roteiro IA -> 2. Keywords -> 3. Voz e Legendas -> 4. Imagens e clipes -> 5. Render HD
    * - Player de pré-visualização integrado com ações de download e publicação
    */
   /* Every screen tab shares one id scheme ("genTabs"/data-gentab/data-genpane): Gerador and Shorts
@@ -1208,76 +1285,56 @@ at HttpRouter.dispatch (server/router.ts:91)</pre>`,
             ? `O roteiro longo é escrito em várias chamadas de IA (uma por seção); a primeira precisa responder em JSON, então este texto entra como instrução de estilo em todas elas, em vez de substituí-las por completo. Usado por "Escrever roteiro longo com IA".`
             : `Substitui por completo as instruções que a IA recebe para escrever o roteiro do Short — tanto no botão "Gerar roteiro com IA" quanto se o roteiro for deixado em branco para o Turbo escrever sozinho.`} Deixe vazio para usar o prompt padrão.</div>
           <textarea class="np-input" id="genSystemPrompt" rows="16" style="width:100%;resize:vertical" placeholder="Deixe vazio para usar o prompt padrão"></textarea>
-          <button class="btn gen-save-defaults" type="button" style="margin-top:10px;padding:11px" title="Salvar estas opções como padrão para novos vídeos">Salvar padrão</button>
         </div>
       </div>`;
   }
-  /* Thumbnails get their own tab: the channel's standing prompt (kept on the channel, so each one keeps
-     its look) plus the video it is for. The rest of the prompt is composed in the gateway. */
   function thumbnailPane(format) {
-    const isLong = format === "long";
-    const channels = D.CHANNELS.filter(c => c.status === "connected" && (!isLong || c.platform === "YouTube"));
-    return `
-      <div class="card" style="margin-bottom:0">
-        <div class="card-hd"><span class="card-title">Thumbnail com IA</span></div>
-        <div class="card-bd" style="display:flex;flex-direction:column;gap:16px">
-          <div class="card-note" style="font-family:inherit">Cada canal tem o seu prompt do sistema de thumbnail, aplicado em toda thumbnail gerada para ele, junto do estilo visual do canal. A thumbnail é gerada automaticamente quando o vídeo termina, a partir do tema e do roteiro dele; esta aba abre no vídeo do momento e você pode gerar de novo${isLong ? "" : ". Se o canal for do YouTube, ela é enviada junto na publicação"}.</div>
-          <div class="grid2" style="margin:0">
-            <div class="md-field"><label>Canal</label><select class="set-select" style="width:100%" id="thbChannel"><option value="">Selecione um canal…</option>${channels.map(c => `<option value="${esc(c.id)}">${esc(c.name)} · ${esc(c.platform)}</option>`).join("")}</select></div>
-            <div class="md-field"><label>Vídeo</label><select class="set-select" style="width:100%" id="thbVideo"><option value="">Selecione um vídeo concluído…</option></select></div>
-          </div>
-          <div class="md-field"><label>Prompt do sistema da thumbnail (deste canal)</label>
-            <textarea class="np-input" id="thbSystemPrompt" rows="8" maxlength="1000" style="width:100%;resize:vertical" placeholder="Ex: Rosto em close com expressão de surpresa, fundo amarelo saturado, alto contraste, sem texto."></textarea>
-            <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><button class="btn sm" id="thbSaveBtn" type="button">Salvar no canal</button><span class="card-note" id="thbSaveNote" role="status" style="font-family:inherit"></span></div></div>
-          <div class="md-field"><label>Ideia desta thumbnail (opcional)</label>
-            <input class="np-input" id="thbIdea" maxlength="1000" style="width:100%" placeholder="Deixe vazio: a IA cria a cena a partir do tema e do roteiro do vídeo" /></div>
-          <div class="card-note" id="thbStatus" role="status" style="font-family:inherit;min-height:1.4em"></div>
-          <button class="btn primary" id="thbGenBtn" type="button" style="width:100%;padding:11px">Gerar de novo</button>
-          <div id="thbResult" hidden>
-            <img id="thbImg" alt="Thumbnail gerada" style="width:100%;max-width:480px;border-radius:8px;display:block" />
-            <a class="btn sm" id="thbDownload" style="margin-top:8px;display:inline-block" download="thumbnail.jpg">Baixar</a>
-          </div>
-        </div>
-      </div>`;
+    const channels = D.CHANNELS.filter(c => c.status === "connected" && (format === "short" || c.platform === "YouTube"));
+    return `<div class="card" style="margin-bottom:0"><div class="card-hd"><span class="card-title">Thumbnail com IA</span></div><div class="card-bd" style="display:flex;flex-direction:column;gap:12px">
+      <div class="card-note">A thumbnail é gerada automaticamente quando o vídeo termina, a partir do tema e do roteiro dele; esta aba abre no vídeo do momento e você pode gerar de novo. No YouTube ela é enviada durante a publicação.</div>
+      <div class="grid2"><label class="md-field">Canal<select class="set-select" id="thbChannel"><option value="">Selecione…</option>${channels.map(c => `<option value="${esc(c.id)}">${esc(c.name)} · ${esc(c.platform)}</option>`).join("")}</select></label>
+      <label class="md-field">Vídeo concluído<select class="set-select" id="thbVideo"><option value="">Selecione um vídeo…</option></select></label></div>
+      <label class="md-field">Prompt padrão do canal<textarea class="np-input" id="thbSystemPrompt" rows="4" maxlength="1000" placeholder="Identidade visual recorrente"></textarea></label>
+      <div><button class="btn sm" id="thbSaveBtn" type="button">Salvar prompt no canal</button> <span class="card-note" id="thbSaveNote" role="status"></span></div>
+      <label class="md-field">Ideia desta thumbnail (opcional)<input class="np-input" id="thbIdea" maxlength="1000" placeholder="Vazio: a IA cria a cena a partir do tema e do roteiro do vídeo" /></label>
+      <div class="card-note" id="thbStatus" role="status" style="min-height:1.4em"></div>
+      <button class="btn primary" id="thbGenBtn" type="button">Gerar de novo</button>
+      <div id="thbResult" hidden><img id="thbImg" alt="Thumbnail gerada" style="width:100%;max-width:480px;border-radius:8px" /><a class="btn sm" id="thbDownload" download="thumbnail.jpg">Baixar</a></div>
+    </div></div>`;
   }
   function gerador(scope) {
-    return screenTabs([
-      ["gerar", "Gerador", studioCreative(scope, "long")],
-      ["parametros", "Parâmetros de vídeo", studioParams("long")],
-      ["prompt", "Prompt do sistema", systemPromptPane("long")],
-      ["thumbnail", "Thumbnail", thumbnailPane("long")],
-      ["biblioteca", "Biblioteca", libraryCard("long")],
-    ]);
+    return screenTabs([["gerar", "Gerador", studioCreative(scope, "long")], ["parametros", "Parâmetros", studioParams("long")], ["prompt", "Prompt", systemPromptPane("long")], ["thumbnail", "Thumbnail", thumbnailPane("long")], ["biblioteca", "Biblioteca", libraryCard("long")]]);
   }
   function youtubeShorts(scope) {
-    return screenTabs([
-      ["gerar", "Gerador", studioCreative(scope, "short")],
-      ["parametros", "Parâmetros de vídeo", studioParams("short")],
-      ["prompt", "Prompt do sistema", systemPromptPane("short")],
-      ["thumbnail", "Thumbnail", thumbnailPane("short")],
-      ["biblioteca", "Biblioteca", libraryCard("short")],
-    ]);
+    return screenTabs([["gerar", "Gerador", studioCreative(scope, "short")], ["parametros", "Parâmetros", studioParams("short")], ["prompt", "Prompt", systemPromptPane("short")], ["thumbnail", "Thumbnail", thumbnailPane("short")], ["biblioteca", "Biblioteca", libraryCard("short")]]);
   }
   /* One form, two formats: the engine (Turbo, approval, publishing) is shared; what differs is the
      aspect, the duration control, the script writer and which channels may receive the video.
      Split in two: studioCreative (topic/script/channels + the live pipeline/preview) sits on the
-     "Gerador" tab; studioParams (voice/render/subtitle knobs + "Salvar padrão") gets its own tab. */
+     "Gerador" tab; studioParams (voice/render/subtitle knobs) gets its own tab. */
   function studioCreative(scope, format) {
     const isLong = format === "long";
-    const chips = ["Psicologia", "Profundezas", "Hábitos Ricos", "Espaço", "História Oculta"];
-    const steps = [["Roteiro IA", "doc"], ["Keywords", "search"], ["Voz e Legendas", "mic"], ["Filmagens Stock", "grid"], ["Render HD", "activity"]];
+    const steps = [["Roteiro IA", "doc"], ["Keywords", "search"], ["Voz e Legendas", "mic"], ["Imagens e clipes", "grid"], ["Render HD", "activity"]];
     return `
       <div class="grid-2-1">
         <div class="card" style="margin-bottom:0" data-format="${format}">
           <div class="card-hd"><span class="card-title">${isLong ? "Vídeo longo para YouTube" : "Short para YouTube e TikTok"}</span><span class="spacer"></span><span class="badge plan-pro">${isLong ? "16:9 · 5–15 min" : "9:16 · 60–90 s"}</span></div>
           <div class="card-bd" style="display:flex;flex-direction:column;gap:16px">
+            <div class="card-note" style="padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2, var(--surface))">
+              <strong>Geração automática com IA do canal</strong><br>
+              Este botão usa o provedor de IA configurado, o perfil e os prompts do canal, o prompt desta tela e os parâmetros de vídeo. Se estiverem vazios, gera tema, requisitos personalizados, roteiro e palavras-chave; em seguida, inicia a renderização. ${isLong ? "Os campos preenchidos são preservados; o vídeo longo é gerado para um canal por vez." : "Para um canal, os campos preenchidos são preservados; para dois, servem de base à adaptação individual."} A automação recorrente fica em Canais → Operador automático; este botão gera agora.
+            </div>
             <div>
-              <label class="dr-sec" style="margin:0 0 7px">Tema / tópico do vídeo</label>
-              <textarea class="np-input" id="genTopicInput" rows="2" style="width:100%;resize:vertical" placeholder="Ex: 5 fatos inacreditáveis sobre as profundezas do oceano"></textarea>
-              <div style="display:flex;flex-wrap:wrap;gap:7px;margin-top:9px">
-                ${chips.map(c => `<button class="btn sm" type="button" data-chip="${c}">${c}</button>`).join("")}
-              </div>
-              <div class="card-note" style="margin-top:8px">A IA gera o roteiro completo e as palavras-chave de filmagem a partir deste tema.</div>
+              <label class="dr-sec" style="margin:0 0 7px">Tema / tópico do vídeo (opcional)</label>
+              <textarea class="np-input" id="genTopicInput" rows="2" style="width:100%;resize:vertical" placeholder="Deixe vazio para gerar a partir do canal, ou escreva uma ideia para adaptar"></textarea>
+              <div class="card-note" style="margin-top:8px">${isLong ? "O tema e o roteiro respeitam o canal e os parâmetros de duração e voz." : "Cada canal selecionado recebe seu próprio Short, inclusive quando os canais são da mesma plataforma."}</div>
+            </div>
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin:0 0 7px"><label class="dr-sec" style="margin:0">Proposta antes do roteiro (opcional)</label><button class="btn sm" type="button" id="genProposalBtn">Pesquisar ângulo</button></div>
+              <textarea class="np-input" id="genProposal" rows="3" style="width:100%;resize:vertical" placeholder="Pesquise um ângulo ou cole a proposta confirmada. O roteiro só usa este texto se ele estiver preenchido."></textarea>
+              <label class="card-note" for="genReferenceFile" style="display:block;margin-top:8px;font-family:inherit">Vídeo de referência local</label>
+              <input id="genReferenceFile" type="file" accept="video/mp4,video/webm,video/quicktime" />
+              <div class="card-note" id="genReferenceNote" style="margin-top:6px;font-family:inherit"></div>
             </div>
             <div>
               <div style="display:flex;justify-content:space-between;align-items:center;margin:0 0 7px"><label class="dr-sec" style="margin:0">Roteiro (opcional)</label>${isLong
@@ -1287,36 +1344,43 @@ at HttpRouter.dispatch (server/router.ts:91)</pre>`,
               <div class="card-note" id="genScriptStats" style="margin-top:6px;font-family:inherit"></div>
             </div>
             <details>
-              <summary class="dr-sec" style="margin:0;cursor:pointer">Configurações avançadas do roteiro</summary>
+              <summary class="dr-sec" style="margin:0;cursor:pointer">Roteiro e filmagens: opções avançadas</summary>
               <div style="display:flex;flex-direction:column;gap:12px;margin-top:10px">
                 <div>
                   <label class="dr-sec" style="margin:0 0 7px">Requisitos personalizados do roteiro</label>
                   <textarea class="np-input" id="genScriptRequirements" rows="2" style="width:100%;resize:vertical" placeholder="Ex: use um tom mais leve, estilo TikTok, com uma abertura mais intrigante"></textarea>
-                  <button class="btn sm gen-save-defaults" type="button" style="margin-top:6px" title="Salvar estas opções como padrão para novos vídeos">Salvar padrão</button>
                 </div>
               </div>
-            </details>
             <div id="genTermsRow">
               <div style="display:flex;justify-content:space-between;align-items:center;margin:0 0 7px"><label class="dr-sec" style="margin:0">Palavras-chave das filmagens (opcional)</label><button class="btn sm" type="button" id="genTermsAiBtn">Gerar palavras-chave</button></div>
               <input class="np-input" id="genTermsInput" style="width:100%" placeholder="deep ocean, ocean life — separadas por vírgula (em inglês o Pexels acha mais)" />
             </div>
-            <div>
-              <label class="dr-sec" style="margin:0 0 7px">${isLong ? "Selecione o canal" : "Publicar nos canais"}</label>
+            <label class="md-field">Origem das imagens<select class="set-select" id="genVideoSource" style="width:100%"><option value="">Seguir canal/configurações</option><option value="stock">Banco de imagens (Pexels, Pixabay ou Coverr)</option><option value="ai_images">Imagens geradas por IA (modelo da função Imagem)</option><option value="ai_video">Vídeos gerados por IA (modelo da função Vídeo)</option><option value="mixed_images">Banco + imagens de IA</option><option value="mixed_video">Banco + vídeos de IA</option></select></label>
+            <label class="md-field">Quando usar IA (origens mistas)<select class="set-select" id="genAiMixRule" style="width:100%"><option value="">Seguir canal/configurações</option><option value="fallback">Só quando o banco não tiver cena boa</option><option value="agent">O agente escolhe as cenas difíceis para o banco</option><option value="ratio">Uma proporção fixa das cenas</option></select></label>
+            <div class="card-note">Toda cena, do banco ou da IA, passa pelo juiz de visão. Imagens e vídeos de IA consomem crédito do provedor.</div>
+            </details>
+            <div id="genChannelRow" ${isLong && localStorage.getItem("moneyprint-create-channel-long") ? "hidden" : ""}>
+              <label class="dr-sec" style="margin:0 0 7px">${isLong ? "Selecione o canal" : "Segundo canal (opcional)"}</label>
               ${isLong
-                ? `<select class="set-select" id="genChannelSelect" style="width:100%"><option value="">Escolher depois</option>${D.CHANNELS.filter(c => c.status === "connected" && c.platform === "YouTube").map(c => `<option value="${esc(c.id)}">${esc(c.name)} · YouTube</option>`).join("")}</select>`
+                ? `<select class="set-select" id="genChannelSelect" style="width:100%"><option value="">Selecione um canal</option>${D.CHANNELS.filter(c => c.status === "connected" && c.platform === "YouTube").map(c => `<option value="${esc(c.id)}">${esc(c.name)} · YouTube</option>`).join("")}</select>`
                 : `<div id="genChannelList" style="display:flex;flex-direction:column;gap:6px"></div>`}
-              <div class="card-note" style="margin-top:6px;font-family:inherit">Canais conectados em <a href="#" data-view="clientes" style="color:var(--accent)">Canais</a>.${isLong ? " Vídeos longos vão só para o YouTube." : " No máximo um canal por plataforma."}</div>
+              <div class="card-note" style="margin-top:6px;font-family:inherit">${isLong ? "Vídeos longos vão só para um canal do YouTube por geração." : "O canal principal veio de Criar. Você pode adicionar mais um canal; cada um receberá seu próprio Short."}</div>
             </div>
-            <button class="btn primary" id="genStartBtn" style="padding:11px">${isLong ? "Gerar vídeo longo" : "Gerar Short"}</button>
+            <div class="card-note" id="genChannelProfileNote" style="font-family:inherit">Selecione um canal para gerar.</div>
+            <button class="btn primary" id="genStartBtn" style="padding:11px">${isLong ? "Gerar vídeo longo automaticamente" : "Gerar Short automaticamente"}</button>
           </div>
         </div>
         <div style="display:flex;flex-direction:column;gap:20px">
+          <div class="card" style="margin-bottom:0">
+            <div class="card-hd"><span class="card-title">Resultados da geração automática por canal</span><span class="spacer"></span><span class="card-note" id="genBatchStatus">Aguardando</span></div>
+            <div class="card-bd" id="genBatchResults" aria-live="polite"><span class="card-note">Os temas, requisitos, roteiros e palavras-chave gerados aparecerão aqui, separados por canal.</span></div>
+          </div>
           <div class="card" style="margin-bottom:0">
             <div class="card-hd"><span class="card-title">Pipeline em tempo real</span><span class="spacer"></span><button class="btn sm" id="genStopBtn" style="display:none">Parar</button><span class="card-note" id="genPipelineNote">Pronto para gerar</span></div>
             <div class="card-bd">
               <div id="genVideoTitle" style="font-size:13px;font-weight:500;color:var(--ink);margin-bottom:10px;min-height:18px"></div>
               <div style="height:7px;border-radius:99px;background:var(--line);overflow:hidden;margin-bottom:14px">
-                <div id="genProgFill" style="height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,var(--accent),#8b5cf6);transition:width .5s ease"></div>
+                <div id="genProgFill" style="height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,var(--accent),color-mix(in oklab,var(--accent) 60%,white));transition:width .5s ease"></div>
               </div>
               <div style="display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted);margin-bottom:16px">
                 <span id="genProgLabel">Aguardando início…</span><span class="mono" id="genProgPct">0%</span>
@@ -1329,11 +1393,6 @@ at HttpRouter.dispatch (server/router.ts:91)</pre>`,
                     <span class="gen-step-lb" style="font-size:11px;font-weight:500;text-align:center;color:var(--muted);transition:color .3s">${s[0]}</span>
                   </div>`).join("")}
               </div>
-            <div>
-              <label class="dr-sec" style="margin:0 0 7px">Gerar com</label>
-              <select class="set-select" id="genVideoSource" style="width:100%"><option value="" selected>Seguir o canal escolhido</option><option value="stock">Filmagens de banco (Pexels/Pixabay/Coverr)</option><option value="ai_images">Imagens geradas por IA (NVIDIA FLUX)</option></select>
-              <div class="card-note" style="margin-top:6px">Imagens de IA: uma imagem por trecho narrado, com zoom lento, na ordem do roteiro. Leva alguns minutos a mais e usa a cota NVIDIA.</div>
-            </div>
             </div>
           </div>
           <div class="card" style="margin-bottom:0">
@@ -1342,7 +1401,7 @@ at HttpRouter.dispatch (server/router.ts:91)</pre>`,
               <div style="display:flex;gap:8px;margin-top:14px">
                 <button class="btn primary" id="genDownloadBtn" style="flex:1" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:15px;height:15px"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg> Baixar MP4</button>
                 <button class="btn" id="genPublishBtn" style="flex:1" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:15px;height:15px"><path d="M12 21V9M7 14l5-5 5 5M5 3h14"/></svg> Publicar (privado)</button>
-                <button class="btn" data-toast="Caminho copiado"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:15px;height:15px"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg> Copiar Caminho</button>
+                <button class="btn" id="genCopyLinkBtn" type="button" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:15px;height:15px"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg> Copiar link</button>
               </div>
               <div id="genMetaBox" hidden>
                 <div class="dr-sec" style="margin-top:18px">Metadados da publicação</div>
@@ -1357,21 +1416,19 @@ at HttpRouter.dispatch (server/router.ts:91)</pre>`,
                     <button class="btn sm" id="genMetaAiBtn" type="button">Gerar com IA</button>
                     <button class="btn sm" id="genMetaSaveBtn" type="button">Salvar</button>
                     <button class="btn sm primary" id="genApproveBtn" type="button">Aprovar</button>
+                    <button class="btn sm" id="genReviewBtn" type="button">Revisar imagens com IA</button>
+                    ${isLong ? `<button class="btn sm" id="genDeriveShortsBtn" type="button">Cortar Shorts</button>` : ""}
                     <label class="card-note" style="font-family:inherit;display:flex;align-items:center;gap:6px">Agendar para <input class="np-input" type="datetime-local" id="genPublishAt" style="padding:4px 6px" /></label>
                     <span class="card-note" id="genPublishStatus" role="status" style="font-family:inherit"></span>
                   </div>
-                  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px">
-                    <button class="btn sm" id="genReviewBtn" type="button">Revisar imagens com IA</button>
-                  </div>
-                  <div id="genReviewResult" style="margin-top:6px"></div>
+                  <div id="genReviewResult" class="card-note" role="status" style="font-family:inherit;margin-top:8px"></div>
                 </div>
               </div></div>
           </div>
         </div>
       </div>`;
   }
-  /* Voice/render/subtitle knobs, moved off the "Gerador" tab into their own — same fields Turbo's
-     VideoParams exposes, just laid out per format like studioCreative was. */
+  /* Voice/render/subtitle knobs are loaded from the chosen channel and remain editable for this job. */
   function studioParams(format) {
     const isLong = format === "long";
     return `
@@ -1411,7 +1468,7 @@ at HttpRouter.dispatch (server/router.ts:91)</pre>`,
               <input class="np-input" id="genVideoCount" style="width:100%" type="number" min="1" max="5" value="1" /></div>`}
             <div><label class="dr-sec" style="margin:0 0 7px">Imagens</label>
               <select class="set-select" id="genConcatMode" style="width:100%"><option value="script" selected>Seguir o roteiro (recomendado)</option><option value="random">Aleatória</option></select>
-              <div class="card-note" style="margin-top:6px">"Seguir o roteiro" busca uma filmagem para cada trecho narrado, na ordem. Gere as palavras-chave antes para ver quantos cortes vão ser usados.</div></div>
+              <div class="card-note" style="margin-top:6px">"Seguir o roteiro" busca uma filmagem para cada trecho narrado, na ordem. As palavras-chave são preparadas ao clicar em Gerar.</div></div>
             <div><label class="dr-sec" style="margin:0 0 7px">Transição</label>
               <select class="set-select" id="genTransition" style="width:100%"><option value="">Nenhuma</option><option value="Shuffle">Aleatória</option><option value="FadeIn">Fade in</option><option value="FadeOut">Fade out</option><option value="SlideIn">Slide in</option><option value="SlideOut">Slide out</option><option value="ZoomIn">Zoom in</option><option value="ZoomOut">Zoom out</option></select></div>
             <div><label class="dr-sec" style="margin:0 0 7px">Velocidade do clipe</label>
@@ -1436,7 +1493,6 @@ at HttpRouter.dispatch (server/router.ts:91)</pre>`,
             <div><label class="dr-sec" style="margin:0 0 7px">Volume da música</label>
               <select class="set-select" id="genBgmVolume" style="width:100%"><option value="0.1">10%</option><option value="0.2" selected>20%</option><option value="0.4">40%</option><option value="0.6">60%</option></select></div>
           </div>
-          <button class="btn gen-save-defaults" type="button" id="genSaveDefaultsBtn" style="padding:11px" title="Salvar estas opções como padrão para novos vídeos">Salvar padrão</button>
         </div>
       </div>`;
   }
@@ -1453,14 +1509,16 @@ at HttpRouter.dispatch (server/router.ts:91)</pre>`,
 
   /* ── Agentes ────────────────────────────────── */
   /* Panes are filled by MoneyPrinterRuntime.bindAgents when opened: they all need live Gateway data. */
-  function agentes() {
-    const tabs = [["estrategia", "Estratégia"], ["analytics", "Analytics"], ["agendamento", "Agendamento"], ["operador", "Operador automático"]];
+  function agentes(visible) {
+    const tabs = [["estrategia", "Estratégia"], ["analytics", "Analytics"], ["agendamento", "Agendamento"], ["operador", "Operador automático"], ["revisoes", "Revisões de vídeo"]];
+    const shown = Array.isArray(visible) && visible.length ? visible : tabs.map(tab => tab[0]);
+    const initial = shown[0];
     return `
-      <div class="card" style="margin-bottom:0" id="agentsCard">
-        <div class="view-tabs" id="agTabs" style="padding:0 18px;flex-wrap:wrap">${tabs.map((t, i) =>
-          `<button class="view-tab ${i ? "" : "is-active"}" data-agtab="${t[0]}">${t[1]}</button>`).join("")}</div>
+      <div class="card" style="margin-bottom:0" id="agentsCard" data-initial-tab="${initial}">
+        <div class="view-tabs" id="agTabs" style="padding:0 18px;flex-wrap:wrap">${tabs.map(t =>
+          `<button class="view-tab ${t[0] === initial ? "is-active" : ""}" data-agtab="${t[0]}" ${shown.includes(t[0]) ? "" : "hidden"}>${t[1]}</button>`).join("")}</div>
         <div class="card-bd">
-          <div data-agpane="estrategia">
+          <div data-agpane="estrategia" ${initial === "estrategia" ? "" : "hidden"}>
             <div class="card-note" style="font-family:inherit;margin-bottom:12px">Sugere temas a partir do nicho do canal, do que está em alta no YouTube e do que você já produziu.</div>
             <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
               <div class="md-field" style="min-width:220px"><label>Canal</label><select class="set-select" style="width:100%" id="agStrategyChannel"><option value="">Selecione um canal…</option></select></div>
@@ -1469,20 +1527,108 @@ at HttpRouter.dispatch (server/router.ts:91)</pre>`,
             </div>
             <div id="agStrategyList" style="display:flex;flex-direction:column;gap:10px;margin-top:16px"></div>
           </div>
-          <div data-agpane="analytics" hidden>
+          <div data-agpane="analytics" ${initial === "analytics" ? "" : "hidden"}>
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
               <span class="card-note" style="font-family:inherit;flex:1">Desempenho real dos vídeos publicados no YouTube. A nota (0–100) compara cada vídeo com a mediana do próprio canal.</span>
               <button class="btn sm" id="agAnalyticsBtn" type="button">Atualizar métricas</button>
             </div>
             <div id="agAnalyticsBody" style="margin-top:12px"></div>
           </div>
-          <div data-agpane="agendamento" hidden><div id="agScheduleBody"></div></div>
-          <div data-agpane="operador" hidden>
-            <div class="card-note" style="font-family:inherit;margin-bottom:12px">Gera vídeos sozinho na frequência escolhida e prepara os metadados. Nada é publicado sem a sua aprovação.</div>
+          <div data-agpane="agendamento" ${initial === "agendamento" ? "" : "hidden"}><div id="agScheduleBody"></div></div>
+          <div data-agpane="operador" ${initial === "operador" ? "" : "hidden"}>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+              <span class="card-note" style="font-family:inherit;flex:1">Gera vídeos sozinho na frequência escolhida e prepara os metadados. Nada é publicado sem a sua aprovação.</span>
+              <button class="btn sm" id="agOperatorRefreshBtn" type="button">Atualizar trabalhos</button>
+            </div>
             <div id="agOperatorBody" style="display:flex;flex-direction:column;gap:12px"></div>
+            <div class="dr-sec" style="margin-top:20px">Trabalhos do operador</div>
+            <div id="agInProgressBody"></div>
             <div class="dr-sec" style="margin-top:20px">Aguardando sua aprovação</div>
             <div id="agAwaitingBody"></div>
           </div>
+          <div data-agpane="revisoes" ${initial === "revisoes" ? "" : "hidden"}><div class="card-note" style="margin-bottom:12px">Revisão e correção automáticas por canal. Abra a geração para acompanhar as tentativas ou ajustar manualmente o que não puder ser corrigido.</div><div style="display:flex;flex-wrap:wrap;gap:8px"><button class="btn sm" id="agReviewsRefresh" type="button">Atualizar revisões</button><button class="btn sm" id="agReviewsClear" type="button">Limpar concluídas</button></div><div id="agReviewsBody" style="margin-top:12px"></div></div>
+        </div>
+      </div>`;
+  }
+
+
+  /* ── Assistente conversacional ───────────────── */
+  // The chat fills the Criar screen's main column, which itself is #assistantChatRoot (see VIEWS.criar).
+  // The channel is named in the conversation and every video is planned first, so there are no selects.
+  function assistantChat() {
+    return "<section class=\"chat-feed\" id=\"assistantChatFeed\" role=\"log\" aria-live=\"polite\" aria-label=\"Conversa\"></section>" +
+      "<div class=\"chat-composer\"><form id=\"assistantChatForm\" class=\"assistant-chat-form\">" +
+      "<label for=\"assistantChatInput\" class=\"sr-only\">Mensagem para o assistente</label>" +
+      "<textarea id=\"assistantChatInput\" rows=\"1\" maxlength=\"3000\" placeholder=\"Ex.: troque a voz para feminina e use 45 segundos\"></textarea>" +
+      "<button class=\"btn primary\" id=\"assistantChatSend\" type=\"submit\" aria-label=\"Enviar\" title=\"Enviar\">" +
+      "<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 19V5M6 11l6-6 6 6\"/></svg></button></form></div>";
+  }
+
+  /* ── Growth OS ──────────────────────────────── */
+  function growth() {
+    const channelOptions = D.CHANNELS.map(channel => `<option value="${esc(channel.id)}">${esc(channel.name)} · ${esc(channel.platform)}</option>`).join("");
+    const metric = (id, label, example) => `<div class="md-field"><label for="${id}">${label}</label><input class="np-input" id="${id}" type="number" min="0" step="any" placeholder="Exemplo: ${example}" style="width:100%" /></div>`;
+    const dimension = (id, label, example) => `<div class="md-field"><label for="${id}">${label}</label><input class="np-input" id="${id}" type="number" min="0" max="100" placeholder="Exemplo: ${example}" style="width:100%" /></div>`;
+    return `
+      <div id="growthRoot">
+        <div class="card" style="margin-bottom:16px">
+          <div class="card-hd"><span class="card-title">Contexto do plano</span><span class="spacer"></span><span class="badge plan-pro">P0</span></div>
+          <div class="card-bd">
+            <div class="grid2" style="margin:0">
+              <div class="md-field"><label for="growthChannel">Canal</label><select class="set-select" id="growthChannel" style="width:100%"><option value="">Selecione…</option>${channelOptions}</select></div>
+              <div class="md-field"><label for="growthTopic">Tema</label><input class="np-input" id="growthTopic" style="width:100%" placeholder="Ex: Como agentes de IA estão substituindo workflows SaaS" /></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid2" style="align-items:start">
+          <div class="card" style="margin:0">
+            <div class="card-hd"><span class="card-title">Meta YPP qualificada</span></div>
+            <div class="card-bd">
+              <div class="card-note" style="margin-bottom:10px">Preencha com métricas reais do canal antes de calcular. Campos vazios não são tratados como resultados medidos.</div><div class="grid2" style="margin:0">
+                ${metric("growthSubscribers", "Inscritos atuais", 742)}
+                ${metric("growthSubscriberTarget", "Meta de inscritos", 1000)}
+                ${metric("growthWatchHours", "Horas qualificadas", 2860)}
+                ${metric("growthWatchTarget", "Meta de horas", 4000)}
+                ${metric("growthShortViews", "Views qualificadas de Shorts", 3200000)}
+                ${metric("growthShortTarget", "Meta de Shorts", 10000000)}
+                ${metric("growthDays", "Dias restantes", 4)}
+                ${metric("growthAvd", "AVD em minutos", 6.8)}
+              </div>
+              <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" id="growthEvaluate" type="button">Calcular gap</button></div>
+              <div id="growthGoalResult" style="margin-top:14px"></div>
+            </div>
+          </div>
+
+          <div class="card" style="margin:0">
+            <div class="card-hd"><span class="card-title">Opportunity Score</span><span class="spacer"></span><span class="card-note">0–100</span></div>
+            <div class="card-bd">
+              <div class="grid2" style="margin:0">
+                ${dimension("growthDemand", "Demanda", 80)}
+                ${dimension("growthAudience", "Audience fit", 80)}
+                ${dimension("growthRetention", "Retenção histórica", 70)}
+                ${dimension("growthConversion", "Conversão em inscritos", 70)}
+                ${dimension("growthExpectedAvd", "AVD esperado", 75)}
+                ${dimension("growthEvergreen", "Evergreen", 65)}
+                ${dimension("growthVelocity", "Velocidade da tendência", 80)}
+                ${dimension("growthMonetization", "Monetização", 60)}
+                ${dimension("growthStock", "Disponibilidade de stock", 80)}
+                ${dimension("growthCompetition", "Competição", 50)}
+                ${dimension("growthCost", "Custo de produção", 30)}
+                ${dimension("growthSaturation", "Saturação", 40)}
+              </div>
+              <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
+                <button class="btn" id="growthScore" type="button">Calcular score</button>
+                <button class="btn primary" id="growthPlan" type="button">Criar plano durável</button>
+              </div>
+              <div id="growthOpportunityResult" style="margin-top:14px"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:16px;margin-bottom:0">
+          <div class="card-hd"><span class="card-title">Workflow Temporal</span><span class="spacer"></span><span class="card-note">publicação em revisão por padrão</span></div>
+          <div class="card-bd" id="growthWorkflowResult"><div class="card-note">Nenhum plano iniciado nesta sessão.</div></div>
         </div>
       </div>`;
   }
@@ -1512,7 +1658,7 @@ at HttpRouter.dispatch (server/router.ts:91)</pre>`,
   function notifRows(list) {
     if (!list.length) return `<div class="empty"><div class="empty-t">Nenhuma notificação</div><div class="empty-s">Você está em dia.</div></div>`;
     return list.map(n => `
-      <div class="alert-row ${n.read ? "" : "is-unread"}" data-notif="${n.id}" data-goto="${n.view}" style="cursor:pointer">
+      <div class="alert-row ${n.read ? "" : "is-unread"}" data-notif="${n.id}" data-goto="${n.view}" ${n.job_id ? `data-job-id="${esc(n.job_id)}"` : ""} style="cursor:pointer">
         <span class="sev-dot ${n.sev === "ok" ? "info" : n.sev}" style="${n.sev === "ok" ? "background:var(--ok);box-shadow:0 0 0 3px var(--ok-soft, rgba(16,185,129,.18))" : ""}"></span>
         <span class="alert-main"><span class="alert-title">${esc(n.title)}${n.read ? "" : ' <span class="badge plan-pro" style="margin-left:6px;font-size:10px">nova</span>'}</span>
           <div class="alert-meta"><span>${esc(n.sub)}</span></div></span>
@@ -1520,7 +1666,7 @@ at HttpRouter.dispatch (server/router.ts:91)</pre>`,
       </div>`).join("");
   }
 
-  return { overview, usuarios, logs, billing, clientes, custosIA, videoGrids, configuracoes, gerador, notificacoes,
+  return { overview, usuarios, logs, billing, clientes, custosIA, videoGrids, configuracoes, gerador, notificacoes, libraryCard,
            alertRows, userRows, logRows, orgRows, userDrawer, logDrawer, orgDrawer, perfilUsuario, filtersBar,
-           organizacao, orgRec, newOrgRec, canais, canaisHead, canalRows, canalRec, newCanalRec, canal, videoList, youtubeShorts, agentes, jobsWorkers };
+           organizacao, orgRec, newOrgRec, canais, canaisHead, canalRows, canalRec, newCanalRec, canal, videoList, youtubeShorts, agentes, assistantChat, growth, jobsWorkers, MODEL_FUNCTIONS, functionChoice, functionModelOptions, functionNote };
 })();
