@@ -620,6 +620,7 @@ from gateway.services.jobs import (  # noqa: F401
     artifact_or_404,
     derived_video,
     review_copy_for_artifact,
+    fetch_video_file,
     local_video_response,
     job_row_or_404,
     normalize_youtube_metadata,

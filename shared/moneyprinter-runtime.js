@@ -16,7 +16,7 @@
     const response = await fetch(API + path, { credentials: "same-origin", ...options, headers });
     if (response.status === 204) return null;
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.detail || "Não foi possível concluir a operação.");
+    if (!response.ok) throw Object.assign(new Error(body.detail || "Não foi possível concluir a operação."), { status: response.status });
     return body;
   }
 
@@ -369,7 +369,7 @@
     const box = document.getElementById("jobsWorkersBody");
     if (!box) return;
     const jobs = (window.CK && window.CK.PENDING_JOBS) || [];
-    const labels = { queued: "Na fila", running: "Gerando…", failed: "Falhou", interrupted: "Interrompido" };
+    const labels = { queued: "Na fila", running: "Gerando…", processing: "Preparando", failed: "Falhou", interrupted: "Interrompido", paused: "Pausado", reconciliation_required: "Verificação necessária" };
     const formatLabels = { long: "Vídeo longo", short: "Short" };
     box.innerHTML = jobs.length ? jobs.map(j => `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)">
@@ -377,37 +377,30 @@
           <div style="font-weight:500;color:var(--ink);font-size:13px">${esc(j.subject)}</div>
           <div style="font-size:11.5px;color:var(--muted)">${esc(j.projectName)} · ${esc(formatLabels[j.format] || j.format)} · ${esc(labels[j.state] || j.state)}${j.error ? " — " + esc(j.error) : ""}</div>
         </div>
-        <div style="display:flex;gap:6px;flex-shrink:0">
-          <button class="btn sm" data-open-job="${esc(j.id)}">Abrir</button>
-          ${j.state === "queued" || j.state === "running" ? `<button class="btn sm" data-stop-job="${esc(j.id)}">Parar</button>` : ""}
-          ${j.state === "failed" || j.state === "interrupted" ? `<button class="btn sm" data-retry-job="${esc(j.id)}">Repetir</button>
-          <button class="btn sm" data-delete-job="${esc(j.id)}">Deletar</button>` : ""}
-        </div>
+        <div style="display:flex;gap:6px;flex-shrink:0">${pendingJobActions(j, "btn sm")}</div>
       </div>`).join("") : `<div class="empty"><div class="empty-t">Nenhum job em andamento ou com falha</div><div class="empty-s">Jobs na fila, gerando ou com erro aparecem aqui.</div></div>`;
-    if (box.dataset.bound) return;
-    box.dataset.bound = "true";
-    box.addEventListener("click", async event => {
-      const retry = event.target.closest("[data-retry-job]");
-      const del = event.target.closest("[data-delete-job]");
-      const stop = event.target.closest("[data-stop-job]");
-      const open = event.target.closest("[data-open-job]");
-      if (open) { openJob(open.dataset.openJob).catch(error => { if (lastNotify) lastNotify(error.message); }); return; }
-      if (stop) {
-        if (!window.confirm("Parar esta geração? O vídeo em andamento será perdido.")) return;
-        stop.disabled = true;
-        try { await stopJob(stop.dataset.stopJob); if (lastNotify) lastNotify("Geração interrompida."); }
-        catch (error) { stop.disabled = false; if (lastNotify) lastNotify(error.message); }
-      } else if (retry) {
-        retry.disabled = true;
-        try { await retryJob(retry.dataset.retryJob); if (lastNotify) lastNotify("Job reenviado para o Turbo"); }
-        catch (error) { retry.disabled = false; if (lastNotify) lastNotify(error.message); }
-      } else if (del) {
-        if (!window.confirm("Excluir este job? Essa ação não pode ser desfeita.")) return;
-        del.disabled = true;
-        try { await deleteJob(del.dataset.deleteJob); if (lastNotify) lastNotify("Job excluído"); }
-        catch (error) { del.disabled = false; if (lastNotify) lastNotify(error.message); }
-      }
-    });
+    // Clicks are handled once, by the document-level listener in cockpit-app.js.
+  }
+
+  /* Buttons for one PENDING_JOBS entry. A batch item has no /jobs/{id} yet: it opens the generation
+     review (scene choice, script and terms) and stops or deletes through the batch endpoints. */
+  function pendingJobActions(j, cls) {
+    if (j.isBatchItem) {
+      const ids = `data-batch-id="${esc(j.batchId)}"`;
+      return `<button class="${cls}${cls === "btn" ? " primary" : ""}" type="button" data-open-batch="${esc(j.batchId)}" data-batch-format="${esc(j.format)}">Abrir e revisar</button>
+        ${j.state === "queued" || j.state === "processing" ? `<button class="${cls}" type="button" data-stop-batch-item="${esc(j.id)}" ${ids}>Parar</button>` : ""}
+        ${["failed", "paused", "reconciliation_required"].includes(j.state) ? `<button class="${cls} is-danger" type="button" data-delete-batch-item="${esc(j.id)}" ${ids}>Excluir</button>` : ""}`;
+    }
+    return `<button class="${cls}${cls === "btn" ? " primary" : ""}" type="button" data-open-job="${esc(j.id)}">Abrir</button>
+      ${j.state === "queued" || j.state === "running" ? `<button class="${cls}" type="button" data-stop-job="${esc(j.id)}">Parar</button>` : ""}
+      ${j.state === "failed" || j.state === "interrupted" ? `<button class="${cls}" type="button" data-retry-job="${esc(j.id)}">Repetir</button><button class="${cls} is-danger" type="button" data-delete-job="${esc(j.id)}">Excluir</button>` : ""}`;
+  }
+
+  // Opens a generation in its review screen, where a paused item can pick another clip or edit the script.
+  function openGeneration(batchId, format) {
+    localStorage.setItem(`moneyprint-active-generation-${format}`, JSON.stringify({ batch_id: batchId }));
+    window.CK.__go(format === "long" ? "gerador" : "youtube");
+    document.getElementById("viewBody")?.querySelector("#genBatchResults")?.scrollIntoView({ block: "nearest" });
   }
 
   function bindJobsWorkers(body, notify) {
@@ -463,7 +456,7 @@
       for (const { job, project, video } of completed) {
         const published = (job.publications || []).find(p => p.state === "published");
         const aspect = (job.request && job.request.video_aspect) || "9:16";
-        const entry = [aspect, published ? published.platform : "Local", job.subject || "Vídeo gerado", project.name, job.id, video.id];
+        const entry = [aspect, published ? published.platform : "Local", job.subject || "Vídeo gerado", project.name, job.id, video.id, job.quality_state || null];
         (aspect === "9:16" ? vert : horiz).push(entry);
       }
       window.CK.VIDEOS.vert.length = 0; window.CK.VIDEOS.vert.push(...vert);
@@ -1029,7 +1022,7 @@
         const report = item.quality?.report || {};
         const qualityReason = report.reason || (report.videos || []).filter(video => !video.approved).map(video => video.reason).filter(Boolean).join(" · ");
         const artifactUrl = item.job_state !== "deleted" && item.artifact_id && item.job_id ? `${API}/jobs/${encodeURIComponent(item.job_id)}/artifacts/${encodeURIComponent(item.artifact_id)}` : "";
-        const retry = ["failed", "paused"].includes(item.state) ? `<button class="btn sm" type="button" data-retry-item="${esc(item.id)}">${item.state === "paused" ? "Buscar novamente e retomar" : "Repetir este canal"}</button>` : ["failed", "interrupted"].includes(item.job_state) ? `<button class="btn sm" type="button" data-retry-job="${esc(item.job_id)}">Repetir render deste canal</button>` : "";
+        const retry = ["failed", "paused"].includes(item.state) ? `<button class="btn sm" type="button" data-retry-item="${esc(item.id)}">${item.state === "paused" ? "Buscar novamente e retomar" : "Repetir este canal"}</button>` : ["failed", "interrupted"].includes(item.job_state) ? `<button class="btn sm" type="button" data-retry-batch-job="${esc(item.job_id)}">Repetir render deste canal</button>` : "";
         const stop = ["queued", "running"].includes(item.job_state) ? `<button class="btn sm" type="button" data-stop-batch-job="${esc(item.job_id)}">Parar este canal</button>` : "";
         return `<section style="border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px;min-width:0">
           <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><strong>${esc(item.channel_name)}</strong><span class="card-note">${esc(stageLabels[item.stage] || item.stage)}${item.job_progress != null ? ` · ${esc(Math.round(item.job_progress))}%` : ""}${item.job_state ? ` · ${esc(item.job_state)}` : ""}</span></div>
@@ -1078,7 +1071,7 @@
     if (resume && resume.batch_id) pollBatch(resume.batch_id);
     if (batchBox) batchBox.addEventListener("click", async event => {
       const retryItem = event.target.closest("[data-retry-item]");
-      const retryRender = event.target.closest("[data-retry-job]");
+      const retryRender = event.target.closest("[data-retry-batch-job]");
       const stopRender = event.target.closest("[data-stop-batch-job]");
       const resumeRepair = event.target.closest("[data-resume-auto-repair]");
       const retryQuality = event.target.closest("[data-retry-quality]");
@@ -1102,7 +1095,7 @@
         else if (regenerateScript) reviewResult = await request(`/generation-batches/${encodeURIComponent(regenCurrent?.active_batch_id || displayedBatch.batch_id)}/items/${encodeURIComponent(regenerateScript.dataset.regenerateScript)}/regenerate-script`, { method: "POST" });
         else if (retryQuality) await request(`/generation-batches/${encodeURIComponent(activeBatchId)}/items/${encodeURIComponent(retryQuality.dataset.retryQuality)}/retry-quality`, { method: "POST" });
         else if (retryItem) await request(`/generation-batches/${encodeURIComponent(activeBatchId)}/items/${encodeURIComponent(retryItem.dataset.retryItem)}/retry`, { method: "POST" });
-        else if (retryRender) await retryJob(retryRender.dataset.retryJob);
+        else if (retryRender) await retryJob(retryRender.dataset.retryBatchJob);
         else await stopJob(stopRender.dataset.stopBatchJob);
         if (pollTimer) clearTimeout(pollTimer);
         const nextBatchId = reviewResult?.batch_id || displayedBatch.batch_id;
@@ -1145,7 +1138,12 @@
         localStorage.removeItem(pendingStorageKey);
         if (pollTimer) clearTimeout(pollTimer);
         pollBatch(batch.batch_id);
-      } catch (error) { notify(error.message); button.disabled = false; button.textContent = label; }
+      } catch (error) {
+        // A 4xx means the server read and refused this request: drop it so the corrected form is sent next.
+        // A network or 5xx failure keeps it, so the retry reuses its client_request_id and can't duplicate.
+        if (error.status >= 400 && error.status < 500) localStorage.removeItem(pendingStorageKey);
+        notify(error.message); button.disabled = false; button.textContent = label;
+      }
     });
     bindAiHelpers(body, notify, () => {
       generationDraft.script_origin = "generated";
@@ -2070,6 +2068,6 @@
     generator.querySelector("#genBatchResults")?.scrollIntoView({ block: "nearest" });
   }
   window.CK.__openJob = jobId => openJob(jobId).catch(error => { if (lastNotify) lastNotify(error.message); });
-  window.MoneyPrinterRuntime = { request, establishRuntime, syncNotifications, syncVideos, bindGenerator, deleteJob, retryJob, stopJob, stopBatchItem, deleteBatchItem, bindConfigSettings, bindYoutubeLibraryPublish, connectChannel, channelAction, saveChannel, selectCreateChannel, bindAgents, bindAssistantChat,
+  window.MoneyPrinterRuntime = { request, establishRuntime, syncNotifications, syncVideos, bindGenerator, deleteJob, retryJob, stopJob, stopBatchItem, deleteBatchItem, pendingJobActions, openGeneration, bindConfigSettings, bindYoutubeLibraryPublish, connectChannel, channelAction, saveChannel, selectCreateChannel, bindAgents, bindAssistantChat,
     chatHistory, currentChatId: () => assistantChat.id, syncChatHistory, openConversation, renameConversation, archiveConversation, deleteConversation, toggleArchivedChats, bindGrowth, bindAnalytics, bindJobsWorkers, bindLogs, criarStageInfo, fetchProviders };
 }());

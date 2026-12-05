@@ -1,8 +1,10 @@
 """Video job lifecycle: payloads, reconciliation, artifacts, metadata, review."""
 from __future__ import annotations
 
+import asyncio
 import json
 import re
+import shutil
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -27,6 +29,8 @@ def row_as_job(row: sqlite3.Row, db: sqlite3.Connection | None = None) -> dict[s
         result["metadata"] = json.loads(metadata["value_json"]) if metadata else None
         review = db.execute("SELECT value_json FROM job_reviews WHERE job_id=?", (row["id"],)).fetchone()
         result["review"] = json.loads(review["value_json"]) if review else None
+        quality = db.execute("SELECT state FROM generation_quality WHERE job_id=?", (row["id"],)).fetchone() if row["generation_item_id"] else None
+        result["quality_state"] = quality["state"] if quality else None
     return result
 
 
@@ -231,6 +235,16 @@ def review_copy_for_artifact(job_id: str, artifact: sqlite3.Row) -> Path | None:
     if root not in path.parents or not path.is_file():
         return None
     return path
+
+
+async def fetch_video_file(job_id: str, artifact: sqlite3.Row, target: Path) -> None:
+    """Writes the artifact to target: from the local copy when there is one (derived Shorts only exist
+    locally), otherwise from Turbo."""
+    local = m.derived_video(artifact) or m.review_copy_for_artifact(job_id, artifact)
+    if local:
+        await asyncio.to_thread(shutil.copyfile, local, target)
+    else:
+        await m.download_turbo_file(artifact["remote_path"], target)
 
 
 def local_video_response(path: Path, artifact: sqlite3.Row, mode: Literal["stream", "download"]) -> FileResponse:
