@@ -1,0 +1,49 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\Users\\samue\\Downloads\\Moneyprint layout\\.claude\\worktrees\\ponytail-full-4fb2ef\\gateway",
+  "unit": "editorial_quality.py",
+  "language": "python",
+  "kind": "pyo3",
+  "crate_name": "editorial-quality-rs",
+  "exports": [
+    {
+      "name": "writing_brief",
+      "file": "editorial_quality.py",
+      "line": 8,
+      "params": [
+        {
+          "name": "format",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "narration_diagnostics",
+      "file": "editorial_quality.py",
+      "line": 31,
+      "params": [
+        {
+          "name": "script",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "dict",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [],
+  "end_state": "scaffold"
+}

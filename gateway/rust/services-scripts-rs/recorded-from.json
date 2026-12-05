@@ -1,0 +1,27 @@
+{
+  "unit": "scripts.py",
+  "files": 1,
+  "fingerprint": "319b8744ebe68e72",
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false,
+    "messages": false
+  },
+  "cases": 2497,
+  "cases_hash": "46e5a8b6ddc0a04b",
+  "coverage": {
+    "lines": 258,
+    "reached": 80,
+    "files": [
+      {
+        "file": "scripts.py",
+        "lines": 258,
+        "reached": 80,
+        "missed": "71-77, 82-83, 85-95, 97, 99-106, 109, 131-148, 150-156, 158, 161-163, 165-170, 176-179, 184-193, 198-204, 207-210, 212-224, 226-229, 231-238, 241-244, 246-260, 262-271, 273-275, 279-282, 321-336, 343-348, 352-354, 356-357"
+      }
+    ]
+  },
+  "generated": 2497,
+  "dropped": 0,
+  "inapplicable": 0
+}

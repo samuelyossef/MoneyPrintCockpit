@@ -355,3 +355,25 @@ async def visual_terms(subject: str, script: str, clip_seconds: float, voice_rat
     )
     raw_terms = [str(term).strip() for term in generated.get("terms") or [] if str(term).strip()]
     return m._fill_visual_terms(raw_terms, len(chunks)), clip_seconds
+# >>> rust-anything: scripts-rs is on. `rust-anything disable ../rust/services-scripts-rs` removes this block.
+def _rust_anything_scripts_rs():
+    import importlib, os, sys
+    mode = os.environ.get("RUST_ANYTHING_MODE")
+    if mode == "old" or os.environ.get("RUST_ANYTHING_UNIT_SCRIPTS") == "original":
+        return
+    at = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../rust/services-scripts-rs/python"))
+    sys.path.insert(0, at)
+    try:
+        native = importlib.import_module("scripts_rs")
+    except ImportError:
+        if mode == "new":
+            raise
+        return
+    finally:
+        sys.path.remove(at)
+    globals().update({name: getattr(native, name) for name in ["short_script_max_words", "short_script_min_words", "script_duration_budget", "short_script_prompt", "trim_to_words", "clean_narration", "long_script_tokens", "split_script", "voice_words_per_minute", "narration_seconds", "visual_term_count"]})
+
+
+_rust_anything_scripts_rs()
+del _rust_anything_scripts_rs
+# <<< rust-anything: scripts-rs

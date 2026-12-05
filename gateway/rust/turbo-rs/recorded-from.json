@@ -1,0 +1,27 @@
+{
+  "unit": "services/turbo.py",
+  "files": 1,
+  "fingerprint": "e3aa34b59e245bb7",
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false,
+    "messages": false
+  },
+  "cases": 650,
+  "cases_hash": "e1a36b3265cb82cc",
+  "coverage": {
+    "lines": 81,
+    "reached": 39,
+    "files": [
+      {
+        "file": "services/turbo.py",
+        "lines": 81,
+        "reached": 39,
+        "missed": "17, 38-43, 45-48, 52-60, 62-68, 70-73, 86, 88, 90, 93, 110-116"
+      }
+    ]
+  },
+  "generated": 650,
+  "dropped": 0,
+  "inapplicable": 0
+}

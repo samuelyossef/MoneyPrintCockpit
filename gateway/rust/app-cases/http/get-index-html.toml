@@ -1,0 +1,19 @@
+[request]
+method = "GET"
+path = "/index.html"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+accept-ranges = "bytes"
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'"
+content-type = "text/html; charset=utf-8"
+etag = "[..]"
+last-modified = "[..]"
+referrer-policy = "same-origin"
+x-content-type-options = "nosniff"
+x-frame-options = "DENY"
+x-trace-id = "tr_[..]"

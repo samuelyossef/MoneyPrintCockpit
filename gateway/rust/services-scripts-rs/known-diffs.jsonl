@@ -1,0 +1,2 @@
+{"fn": "short_script_max_words", "when": "int-beyond-i64", "reason": "Python int is arbitrary precision; the port's return type is i64, so a result beyond i64's range (only reachable with an absurd voice_rate like 1e21 or -1e21, never a real caller's value) saturates to i64::MIN/MAX instead of the exact big integer."}
+{"fn": "short_script_min_words", "when": "int-beyond-i64", "reason": "Same int-beyond-i64 saturation as short_script_max_words."}

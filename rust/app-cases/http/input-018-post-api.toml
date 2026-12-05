@@ -1,0 +1,14 @@
+[request]
+method = "POST"
+path = "/api/jobs"
+body = '{"foo":1}'
+
+[request.headers]
+content-type = "application/json"
+
+[response]
+status = 403
+optional_headers = []
+
+[response.headers]
+content-type = "application/json"

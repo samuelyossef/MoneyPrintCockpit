@@ -114,3 +114,25 @@ async def download_turbo_file(remote_path: str, target: Path) -> None:
             with target.open("wb") as file:
                 async for chunk in response.aiter_bytes():
                     file.write(chunk)
+# >>> rust-anything: turbo-rs is on. `rust-anything disable ../rust/turbo-rs` removes this block.
+def _rust_anything_turbo_rs():
+    import importlib, os, sys
+    mode = os.environ.get("RUST_ANYTHING_MODE")
+    if mode == "old" or os.environ.get("RUST_ANYTHING_UNIT_TURBO") == "original":
+        return
+    at = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../rust/turbo-rs/python"))
+    sys.path.insert(0, at)
+    try:
+        native = importlib.import_module("turbo_rs")
+    except ImportError:
+        if mode == "new":
+            raise
+        return
+    finally:
+        sys.path.remove(at)
+    globals().update({name: getattr(native, name) for name in ["turbo_headers", "is_retryable", "unwrap", "map_turbo_state", "turbo_relative_path"]})
+
+
+_rust_anything_turbo_rs()
+del _rust_anything_turbo_rs
+# <<< rust-anything: turbo-rs

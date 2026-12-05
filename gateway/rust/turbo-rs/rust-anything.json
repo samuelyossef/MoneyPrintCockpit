@@ -1,0 +1,135 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "services/turbo.py",
+  "language": "python",
+  "kind": "pyo3",
+  "crate_name": "turbo-rs",
+  "exports": [
+    {
+      "name": "turbo_headers",
+      "file": "services/turbo.py",
+      "line": 21,
+      "params": [],
+      "returns": "Record<string, string>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "is_retryable",
+      "file": "services/turbo.py",
+      "line": 26,
+      "params": [
+        {
+          "name": "method",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "status",
+          "ts_type": "int | undefined",
+          "optional": true,
+          "rest": false,
+          "default": "None"
+        },
+        {
+          "name": "exc",
+          "ts_type": "Exception | undefined",
+          "optional": true,
+          "rest": false,
+          "default": "None"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "unwrap",
+      "file": "services/turbo.py",
+      "line": 76,
+      "params": [
+        {
+          "name": "payload",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "unknown",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "map_turbo_state",
+      "file": "services/turbo.py",
+      "line": 80,
+      "params": [
+        {
+          "name": "payload",
+          "ts_type": "Record<string, unknown>",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "tuple",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "turbo_relative_path",
+      "file": "services/turbo.py",
+      "line": 97,
+      "params": [
+        {
+          "name": "uri",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "api_key",
+      "file": "services/turbo.py",
+      "line": 15,
+      "reason": "reads the environment (`os.getenv`): the recording would hold this machine's value"
+    },
+    {
+      "name": "send_with_retry",
+      "file": "services/turbo.py",
+      "line": 37,
+      "reason": "takes `**kwargs`"
+    },
+    {
+      "name": "turbo_request",
+      "file": "services/turbo.py",
+      "line": 51,
+      "reason": "takes `**kwargs`"
+    },
+    {
+      "name": "download_turbo_file",
+      "file": "services/turbo.py",
+      "line": 109,
+      "reason": "returns nothing: the recording only compares return values, so a port that does nothing would pass"
+    }
+  ],
+  "end_state": "scaffold"
+}

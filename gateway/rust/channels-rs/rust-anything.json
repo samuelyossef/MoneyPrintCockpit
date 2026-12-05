@@ -1,0 +1,304 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "services/channels.py",
+  "language": "python",
+  "kind": "pyo3",
+  "crate_name": "channels-rs",
+  "exports": [
+    {
+      "name": "clean_language",
+      "file": "services/channels.py",
+      "line": 26,
+      "params": [
+        {
+          "name": "value",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "default_voice_for_language",
+      "file": "services/channels.py",
+      "line": 30,
+      "params": [
+        {
+          "name": "language",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "video_profile_from_settings",
+      "file": "services/channels.py",
+      "line": 35,
+      "params": [
+        {
+          "name": "format",
+          "ts_type": "'long' | 'short'",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "settings",
+          "ts_type": "Record<string, unknown>",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Record<string, unknown>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "normalize_channel_profile",
+      "file": "services/channels.py",
+      "line": 152,
+      "params": [
+        {
+          "name": "values",
+          "ts_type": "Record<string, unknown>",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "require_all",
+          "ts_type": "boolean",
+          "optional": true,
+          "rest": false,
+          "default": "True",
+          "keyword_only": true
+        }
+      ],
+      "returns": "Record<string, unknown>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "normalize_visual_guides",
+      "file": "services/channels.py",
+      "line": 212,
+      "params": [
+        {
+          "name": "value",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Record<string, string>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "tiktok_account",
+      "file": "services/channels.py",
+      "line": 326,
+      "params": [
+        {
+          "name": "payload",
+          "ts_type": "Record<string, unknown>",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Record<string, unknown> | undefined",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "youtube_description",
+      "file": "services/channels.py",
+      "line": 332,
+      "params": [
+        {
+          "name": "metadata",
+          "ts_type": "Record<string, unknown>",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "map_upload_post_status",
+      "file": "services/channels.py",
+      "line": 398,
+      "params": [
+        {
+          "name": "payload",
+          "ts_type": "Record<string, unknown>",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "tuple",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "youtube_client_file",
+      "file": "services/channels.py",
+      "line": 18,
+      "reason": "trivial Path join on m.DATA_DIR, not worth a crate boundary"
+    },
+    {
+      "name": "youtube_token_file",
+      "file": "services/channels.py",
+      "line": 22,
+      "reason": "trivial Path join on m.DATA_DIR, not worth a crate boundary"
+    },
+    {
+      "name": "default_channel_video_defaults",
+      "file": "services/channels.py",
+      "line": 59,
+      "reason": "calls m.generation_defaults, which reads persisted settings from the database"
+    },
+    {
+      "name": "channel_video_profile_fallback",
+      "file": "services/channels.py",
+      "line": 66,
+      "reason": "calls default_channel_video_defaults, DB-dependent"
+    },
+    {
+      "name": "normalize_channel_video_defaults",
+      "file": "services/channels.py",
+      "line": 73,
+      "reason": "calls default_channel_video_defaults when fallback is omitted, DB-dependent"
+    },
+    {
+      "name": "channel_video_defaults",
+      "file": "services/channels.py",
+      "line": 141,
+      "reason": "calls normalize_channel_video_defaults with no fallback, DB-dependent"
+    },
+    {
+      "name": "channel_generation_settings",
+      "file": "services/channels.py",
+      "line": 188,
+      "reason": "calls channel_video_defaults, DB-dependent"
+    },
+    {
+      "name": "conflicting_channel_profile_fields",
+      "file": "services/channels.py",
+      "line": 195,
+      "reason": "calls channel_generation_settings, DB-dependent"
+    },
+    {
+      "name": "row_as_channel",
+      "file": "services/channels.py",
+      "line": 203,
+      "reason": "calls channel_video_defaults, DB-dependent"
+    },
+    {
+      "name": "local_channel",
+      "file": "services/channels.py",
+      "line": 227,
+      "reason": "reads and writes the database"
+    },
+    {
+      "name": "channel_row_or_404",
+      "file": "services/channels.py",
+      "line": 238,
+      "reason": "reads the database"
+    },
+    {
+      "name": "update_channel",
+      "file": "services/channels.py",
+      "line": 245,
+      "reason": "takes `**kwargs`"
+    },
+    {
+      "name": "upload_post_request",
+      "file": "services/channels.py",
+      "line": 251,
+      "reason": "takes `**kwargs`"
+    },
+    {
+      "name": "youtube_channel_info",
+      "file": "services/channels.py",
+      "line": 265,
+      "reason": "calls the YouTube Data API"
+    },
+    {
+      "name": "save_youtube_channel",
+      "file": "services/channels.py",
+      "line": 279,
+      "reason": "reads and writes the database"
+    },
+    {
+      "name": "youtube_credentials",
+      "file": "services/channels.py",
+      "line": 300,
+      "reason": "reads an OAuth token file and calls Google's token-refresh endpoint"
+    },
+    {
+      "name": "upload_post_connect_link",
+      "file": "services/channels.py",
+      "line": 319,
+      "reason": "calls the Upload-Post API"
+    },
+    {
+      "name": "youtube_upload",
+      "file": "services/channels.py",
+      "line": 339,
+      "reason": "calls the YouTube Data API and reads a video file from disk"
+    },
+    {
+      "name": "tiktok_upload",
+      "file": "services/channels.py",
+      "line": 375,
+      "reason": "calls the Upload-Post API and reads a video file from disk"
+    },
+    {
+      "name": "reconcile_publications",
+      "file": "services/channels.py",
+      "line": 409,
+      "reason": "returns nothing: the recording only compares return values, so a port that does nothing would pass"
+    },
+    {
+      "name": "publish_to_channel",
+      "file": "services/channels.py",
+      "line": 428,
+      "reason": "calls its parameter `video`: a callable"
+    },
+    {
+      "name": "schedule_publications",
+      "file": "services/channels.py",
+      "line": 490,
+      "reason": "reads and writes the database"
+    }
+  ],
+  "end_state": "scaffold"
+}
