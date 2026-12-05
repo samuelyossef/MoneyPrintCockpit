@@ -175,13 +175,39 @@ async def retry_job(job_id: str) -> dict[str, Any]:
             (job_id,),
         )]
     m.validate_publish_channels(channels, row["format"])
-    response = await m.turbo_request("POST", "/api/v1/videos", json=request)
-    created = m.unwrap(response.json())
-    task_id = created.get("task_id") if isinstance(created, dict) else None
-    if not task_id:
-        raise HTTPException(status_code=502, detail="O Turbo não retornou task_id")
+    # Claim before calling Turbo, so a double click or a second tab can't start two renders.
     with m.database() as db:
-        db.execute("UPDATE video_jobs SET turbo_task_id=?, request_json=?, state='queued', progress=0, last_observed_progress=0, progress_updated_at=?, error=NULL, failed_stage=NULL, interruption_reason=NULL, updated_at=? WHERE id=?", (task_id, json.dumps(request), m.now(), m.now(), job_id))
+        claimed = db.execute(
+            "UPDATE video_jobs SET state='queued', turbo_task_id=NULL, updated_at=? WHERE id=? AND state IN ('failed', 'interrupted')",
+            (m.now(), job_id),
+        ).rowcount
+    if not claimed:
+        raise HTTPException(status_code=409, detail="Este trabalho já está sendo repetido.")
+    try:
+        response = await m.turbo_request("POST", "/api/v1/videos", json=request)
+        created = m.unwrap(response.json())
+        task_id = created.get("task_id") if isinstance(created, dict) else None
+        if not task_id:
+            raise HTTPException(status_code=502, detail="O Turbo não retornou task_id")
+    except BaseException:
+        with m.database() as db:
+            db.execute("UPDATE video_jobs SET state=?, turbo_task_id=?, error=?, updated_at=? WHERE id=? AND state='queued' AND turbo_task_id IS NULL",
+                       (row["state"], row["turbo_task_id"], row["error"], m.now(), job_id))
+        raise
+    with m.database() as db:
+        finalized = db.execute(
+            "UPDATE video_jobs SET turbo_task_id=?, request_json=?, state='queued', progress=0, last_observed_progress=0, progress_updated_at=?, error=NULL, failed_stage=NULL, interruption_reason=NULL, updated_at=? "
+            "WHERE id=? AND state='queued' AND turbo_task_id IS NULL",
+            (task_id, json.dumps(request), m.now(), m.now(), job_id),
+        ).rowcount
+    if not finalized:
+        # The user stopped the job while Turbo was answering: keep the stop and cancel the render it just started.
+        try:
+            await m.turbo_request("DELETE", f"/api/v1/tasks/{task_id}")
+        except HTTPException:
+            pass
+        raise HTTPException(status_code=409, detail="O trabalho foi parado enquanto era repetido.")
+    with m.database() as db:
         if row["generation_item_id"]:
             db.execute("UPDATE generation_quality SET state='pending', report_json='{}', updated_at=? WHERE item_id=? AND job_id=?", (m.now(), row["generation_item_id"], job_id))
         result = m.row_as_job(db.execute("SELECT * FROM video_jobs WHERE id=?", (job_id,)).fetchone(), db)
@@ -201,10 +227,17 @@ async def cancel_job(job_id: str) -> dict[str, Any]:
         except HTTPException:
             pass
     with m.database() as db:
-        db.execute(
-            "UPDATE video_jobs SET state='interrupted', error=COALESCE(error, 'Cancelado pelo usuário'), updated_at=? WHERE id=?",
+        stopped = db.execute(
+            "UPDATE video_jobs SET state='interrupted', error=COALESCE(error, 'Cancelado pelo usuário'), updated_at=? "
+            "WHERE id=? AND state IN ('queued', 'running')",
             (m.now(), job_id),
-        )
+        ).rowcount
+        if stopped and row["generation_item_id"]:
+            # A user stop is not a render failure: without this the quality reviewer would auto-repair it into a new render.
+            db.execute(
+                "UPDATE generation_quality SET state='error', report_json=?, updated_at=? WHERE item_id=? AND job_id=? AND state IN ('pending', 'reviewing')",
+                (json.dumps({"approved": False, "reason": "Cancelado pelo usuário."}, ensure_ascii=False), m.now(), row["generation_item_id"], job_id),
+            )
         return m.row_as_job(db.execute("SELECT * FROM video_jobs WHERE id=?", (job_id,)).fetchone(), db)
 
 
@@ -391,9 +424,10 @@ async def derive_shorts(job_id: str) -> dict[str, Any]:
         temporary = tempfile.TemporaryDirectory()
         source = Path(temporary.name) / "source.mp4"
         await m.download_turbo_file(artifact["remote_path"], source)
+    from gateway.visual_specialists import probe, run_ffmpeg
     try:
-        from gateway.visual_specialists import probe, run_ffmpeg
-        duration = float(probe(source).get("duration") or 0)
+        # ffmpeg/ffprobe block; off the event loop so the rest of the API keeps answering.
+        duration = float((await asyncio.to_thread(probe, source)).get("duration") or 0)
     except Exception as exc:
         if temporary:
             temporary.cleanup()
@@ -418,7 +452,8 @@ async def derive_shorts(job_id: str) -> dict[str, Any]:
             target = root / short_id / "clip.mp4"
             target.parent.mkdir(parents=True, exist_ok=True)
             try:
-                render = run_ffmpeg(
+                render = await asyncio.to_thread(
+                    run_ffmpeg,
                     ["ffmpeg", "-y", "-ss", f"{start:.2f}", "-i", str(source), "-t", f"{length:.2f}",
                      "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
                      "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", str(target)],
@@ -489,7 +524,7 @@ async def publish_job(job_id: str, input: m.PublishInput | None = None) -> dict[
         async def video() -> Path:  # downloaded once, on the first channel that actually claims an upload
             nonlocal downloaded
             if not downloaded:  # a failed download leaves this False, so the next channel retries it
-                await m.download_turbo_file(artifact["remote_path"], video_path)
+                await m.fetch_video_file(job_id, artifact, video_path)
                 downloaded = True
             return video_path
 

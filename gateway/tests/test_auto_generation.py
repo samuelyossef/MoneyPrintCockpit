@@ -360,6 +360,134 @@ class AutoGenerationTests(unittest.TestCase):
         # A resumed item must stay stoppable.
         self.assertEqual(auto_generation.stop_auto_item(row["batch_id"], row["id"]), {"status": "failed"})
 
+    def _rendering_item(self, job_state="running"):
+        batch = auto_generation.create_auto_batch("project", self.payload(channel_ids=["yt"]))
+        with main.database() as db:
+            item_id = db.execute("SELECT id FROM generation_batch_items WHERE batch_id=?", (batch["batch_id"],)).fetchone()["id"]
+            db.execute("INSERT INTO video_jobs(id, project_id, turbo_task_id, subject, script, request_json, state, format, generation_item_id, created_at, updated_at) "
+                       "VALUES ('job', 'project', 'task-1', 'Luz', 'Texto.', '{}', ?, 'short', ?, ?, ?)", (job_state, item_id, main.now(), main.now()))
+            db.execute("UPDATE generation_batch_items SET state='submitted', stage='rendering', job_id='job' WHERE id=?", (item_id,))
+            db.execute("INSERT INTO generation_quality(item_id, job_id, state, updated_at) VALUES (?, 'job', 'pending', ?)", (item_id, main.now()))
+        return item_id
+
+    def test_user_cancel_does_not_turn_into_an_automatic_rerender(self):
+        item_id = self._rendering_item()
+        calls = []
+
+        async def fake_turbo(method, path, **_kwargs):
+            calls.append((method, path))
+            return type("Response", (), {"json": lambda self: {"data": {"task_id": "task-2"}}})()
+
+        with patch.object(main, "turbo_request", new=fake_turbo):
+            asyncio.run(main.cancel_job("job"))
+            self.assertFalse(asyncio.run(auto_generation.review_next_completed_job()))
+            with main.database() as db:
+                quality = db.execute("SELECT state FROM generation_quality WHERE item_id=?", (item_id,)).fetchone()
+                repairs = db.execute("SELECT count(*) FROM generation_batch_items WHERE repair_parent_item_id=?", (item_id,)).fetchone()[0]
+                self.assertEqual(main.row_as_job(db.execute("SELECT * FROM video_jobs WHERE id='job'").fetchone(), db)["quality_state"], "error")
+            self.assertEqual((quality["state"], repairs), ("error", 0))
+            # Repetir on the stopped render brings the final review back.
+            asyncio.run(main.retry_job("job"))
+        with main.database() as db:
+            quality = db.execute("SELECT state FROM generation_quality WHERE item_id=?", (item_id,)).fetchone()
+        self.assertEqual(quality["state"], "pending")
+        self.assertEqual([call for call in calls if call[0] == "POST"], [("POST", "/api/v1/videos")])
+
+    def test_concurrent_retries_submit_one_render_and_a_failed_submit_restores_the_job(self):
+        self._rendering_item(job_state="failed")
+        posts = []
+
+        async def fake_turbo(method, path, **_kwargs):
+            posts.append(path)
+            await asyncio.sleep(0)
+            return type("Response", (), {"json": lambda self: {"data": {"task_id": "task-2"}}})()
+
+        async def both():
+            return await asyncio.gather(main.retry_job("job"), main.retry_job("job"), return_exceptions=True)
+
+        with patch.object(main, "turbo_request", new=fake_turbo):
+            results = asyncio.run(both())
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(sum(isinstance(result, HTTPException) and result.status_code == 409 for result in results), 1)
+
+        with main.database() as db:
+            db.execute("UPDATE video_jobs SET state='failed', turbo_task_id='task-2', error='falhou' WHERE id='job'")
+
+        async def down(*_args, **_kwargs):
+            raise HTTPException(status_code=503, detail="MoneyPrinterTurbo indisponível")
+
+        with patch.object(main, "turbo_request", new=down), self.assertRaises(HTTPException):
+            asyncio.run(main.retry_job("job"))
+        with main.database() as db:
+            row = db.execute("SELECT state, turbo_task_id, error FROM video_jobs WHERE id='job'").fetchone()
+        self.assertEqual((row["state"], row["turbo_task_id"], row["error"]), ("failed", "task-2", "falhou"))
+
+    def test_stop_during_retry_submit_wins_and_cancels_the_new_render(self):
+        self._rendering_item(job_state="failed")
+        calls = []
+
+        async def fake_turbo(method, path, **_kwargs):
+            calls.append((method, path))
+            if method == "POST":
+                await main.cancel_job("job")  # the user clicks Parar while Turbo is answering
+                return type("Response", (), {"json": lambda self: {"data": {"task_id": "task-3"}}})()
+            return type("Response", (), {"json": lambda self: {"data": {}}})()
+
+        with patch.object(main, "turbo_request", new=fake_turbo), self.assertRaises(HTTPException) as raised:
+            asyncio.run(main.retry_job("job"))
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertIn(("DELETE", "/api/v1/tasks/task-3"), calls)
+        with main.database() as db:
+            job = db.execute("SELECT state, turbo_task_id FROM video_jobs WHERE id='job'").fetchone()
+            quality = db.execute("SELECT state FROM generation_quality WHERE job_id='job'").fetchone()
+        self.assertEqual((job["state"], job["turbo_task_id"]), ("interrupted", None))
+        self.assertNotEqual(quality["state"], "pending")
+
+    def test_derived_short_file_is_read_locally_not_from_turbo(self):
+        clip = main.DATA_DIR / "derived_shorts" / "short" / "clip.mp4"
+        clip.parent.mkdir(parents=True)
+        clip.write_bytes(b"local short")
+        with main.database() as db:
+            db.execute("INSERT INTO video_jobs(id, project_id, subject, request_json, state, format, created_by, created_at, updated_at) "
+                       "VALUES ('short', 'project', 'Corte', '{}', 'approved', 'short', 'derived', ?, ?)", (main.now(), main.now()))
+            db.execute("INSERT INTO artifacts(id, job_id, kind, remote_path, filename, created_at) VALUES ('art', 'short', 'video', 'derived/short/clip.mp4', 'short.mp4', ?)", (main.now(),))
+            artifact = db.execute("SELECT * FROM artifacts WHERE id='art'").fetchone()
+
+        async def turbo_must_not_be_called(*_args, **_kwargs):
+            raise AssertionError("derived Shorts exist only locally")
+
+        target = main.DATA_DIR / "upload.mp4"
+        with patch.object(main, "download_turbo_file", new=turbo_must_not_be_called):
+            asyncio.run(main.fetch_video_file("short", artifact, target))
+        self.assertEqual(target.read_bytes(), b"local short")
+
+    def test_reviewed_script_is_kept_when_the_proofreader_still_suggests_changes(self):
+        batch = auto_generation.create_auto_batch("project", self.payload(channel_ids=["yt"], script="Texto do usuário."))
+        reviewed = " ".join(["palavra"] * 150)
+        with main.database() as db:
+            db.execute("UPDATE generation_batch_items SET generated_json=? WHERE batch_id=?", (json.dumps({
+                "subject": "Luz", "requirements": "Tom", "script": reviewed, "script_manually_reviewed": True,
+            }), batch["batch_id"]))
+
+        async def proofread(script, language):
+            return {"script": script + " corrigido", "changed": True, "corrections": ["gíria"]}
+
+        async def fake_turbo(method, path, **_kwargs):
+            return type("Response", (), {"json": lambda self: {"data": {"task_id": "task-1"}}})()
+
+        async def fake_terms(*_args, **_kwargs):
+            return ["trees"], 5
+
+        with patch.object(auto_generation.specialists, "proofread_script", new=proofread), \
+             patch.object(main, "turbo_request", new=fake_turbo), patch.object(main, "visual_terms", new=fake_terms):
+            asyncio.run(auto_generation.process_next_item("worker"))
+        with main.database() as db:
+            row = db.execute("SELECT state, generated_json FROM generation_batch_items WHERE batch_id=?", (batch["batch_id"],)).fetchone()
+        generated = json.loads(row["generated_json"])
+        self.assertEqual(row["state"], "submitted")
+        self.assertEqual(generated["script"], reviewed)
+        self.assertTrue(generated["orthographic_review"]["kept_manual"])
+
     def test_two_channels_prepare_and_render_independently(self):
         auto_generation.create_auto_batch("project", self.payload(
             subject="Ideia de base", requirements="Preserve a abertura", script="Texto base para adaptar.",

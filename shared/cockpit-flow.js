@@ -59,6 +59,13 @@ window.CockpitFlow = (function () {
       <span class="bib-cap"><span class="bib-cap-title">${esc(item.title)}</span><span class="bib-cap-meta">${esc(item.meta)}</span></span>
     </button>`;
   }
+  // v[6] is the job's generation_quality.state; videos made outside the generator have none.
+  const QUALITY_LABEL = {
+    approved: ["Aprovado", "color:var(--success);font-weight:500"],
+    blocked: ["Reprovado", "color:var(--err);font-weight:500"],
+    error: ["Não concluída", "color:var(--warn);font-weight:500"],
+    pending: ["Em revisão", ""], reviewing: ["Em revisão", ""], repairing: ["Em correção automática", ""],
+  };
   const glistRow = (label, value, style) => `<div><dt>${esc(label)}</dt><dd${style ? ` style="${style}"` : ""}>${esc(value)}</dd></div>`;
   function bibliotecaInspector(item) {
     if (!item) return `<div class="insp-empty">Selecione um vídeo para ver os detalhes.</div>`;
@@ -68,14 +75,7 @@ window.CockpitFlow = (function () {
           <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg></div>
         <div class="insp-head"><h2>${esc(item.title)}</h2><p>${esc(item.status)} · ${esc(item.format === "long" ? "Vídeo longo" : "Short")}</p></div>
         ${j.error ? `<div class="insp-group criar-job-tip"><span>${esc(j.error)}</span></div>` : ""}
-        <div class="insp-actions">
-          ${j.isBatchItem
-            ? `${j.state === "queued" || j.state === "processing" ? `<button class="btn" type="button" data-stop-batch-item="${esc(j.id)}" data-batch-id="${esc(j.batchId)}">Parar</button>` : ""}
-          ${["failed", "paused", "reconciliation_required"].includes(j.state) ? `<button class="btn is-danger" type="button" data-delete-batch-item="${esc(j.id)}" data-batch-id="${esc(j.batchId)}">Excluir</button>` : ""}`
-            : `<button class="btn primary" type="button" data-open-job="${esc(j.id)}">Abrir</button>
-          ${j.state === "queued" || j.state === "running" ? `<button class="btn" type="button" data-stop-job="${esc(j.id)}">Parar</button>` : ""}
-          ${j.state === "failed" || j.state === "interrupted" ? `<button class="btn" type="button" data-retry-job="${esc(j.id)}">Repetir</button><button class="btn is-danger" type="button" data-delete-job="${esc(j.id)}">Excluir</button>` : ""}`}
-        </div>`;
+        <div class="insp-actions">${window.MoneyPrinterRuntime ? window.MoneyPrinterRuntime.pendingJobActions(j, "btn") : ""}</div>`;
     }
     const v = item.raw;
     const download = v[4] && v[5] ? `/api/jobs/${encodeURIComponent(v[4])}/artifacts/${encodeURIComponent(v[5])}/download` : "";
@@ -87,12 +87,12 @@ window.CockpitFlow = (function () {
         ${glistRow("Canal", v[1] === "Local" ? "Biblioteca" : v[1])}
         ${glistRow("Formato", v[0] === "9:16" ? "Vertical 9:16" : "Horizontal 16:9")}
         ${v[3] ? glistRow("Projeto", v[3]) : ""}
-        ${glistRow("Revisão final", item.status === "Publicado" ? "Publicado" : "Aprovado", "color:var(--success);font-weight:500")}
+        ${glistRow("Revisão final", ...(QUALITY_LABEL[v[6]] || ["Sem revisão automática", ""]))}
       </dl>
       <div class="insp-actions">
         <button class="btn primary" type="button" data-open-library="${esc(v[4] || "")}" data-library-kind="${item.videoKind === "horiz" ? "horiz" : "vert"}">Publicar em um canal…</button>
         ${download ? `<a class="btn" href="${download}" download>Baixar MP4</a>` : ""}
-        <button class="btn is-danger" type="button" data-bib-del-kind="${item.videoKind}" data-bib-del-idx="${item.idx}">Excluir</button>
+        <button class="btn is-danger" type="button" data-bib-del-kind="${item.videoKind}" data-bib-del-idx="${item.idx}" data-bib-del-job="${esc(v[4] || "")}">Excluir</button>
       </div>
       <p class="insp-note">Vídeos da Biblioteca não têm canal. Ao publicar, você escolhe o canal e revisa título e descrição antes de enviar.</p>`;
   }

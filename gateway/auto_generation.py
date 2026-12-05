@@ -934,22 +934,29 @@ async def _prepare_and_submit(item: dict[str, Any], owner: str) -> None:
             generated["script"], str(context["settings"]["video_language"]),
         )
         preserve_script = bool((manual_script and not multi) or generated.get("script_manually_reviewed"))
-        if proofread["changed"] and preserve_script:
+        if proofread["changed"] and generated.get("script_manually_reviewed"):
+            # The person already saw the suggestions and saved this text: keep it instead of pausing again.
+            generated["orthographic_review"] = {
+                "approved": True, "corrected": False, "kept_manual": True, "corrections": proofread["corrections"],
+            }
+            _save(item_id, owner, "orthographic_review_done", generated)
+        elif proofread["changed"] and preserve_script:
             generated["orthographic_review"] = {
                 "approved": False, "reason": "O agente encontrou ajustes ortográficos. Revise o texto sugerido antes de gerar voz e legendas.",
                 "suggested_script": proofread["script"], "corrections": proofread["corrections"],
             }
             _save(item_id, owner, "orthographic_review_done", generated)
             raise PauseGeneration(generated["orthographic_review"]["reason"])
-        if proofread["changed"]:
-            generated["script"] = proofread["script"]
-            generated.pop("editorial_review", None)
-            generated.pop("terms", None)
-            generated.pop("scenes", None)
-        generated["orthographic_review"] = {
-            "approved": True, "corrected": proofread["changed"], "corrections": proofread["corrections"],
-        }
-        _save(item_id, owner, "orthographic_review_done", generated)
+        else:
+            if proofread["changed"]:
+                generated["script"] = proofread["script"]
+                generated.pop("editorial_review", None)
+                generated.pop("terms", None)
+                generated.pop("scenes", None)
+            generated["orthographic_review"] = {
+                "approved": True, "corrected": proofread["changed"], "corrections": proofread["corrections"],
+            }
+            _save(item_id, owner, "orthographic_review_done", generated)
     if not generated.get("editorial_review", {}).get("approved"):
         _save(item_id, owner, "editorial_review")
         preserve_script = bool((manual_script and not multi) or generated.get("script_manually_reviewed"))

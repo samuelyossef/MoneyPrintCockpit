@@ -167,7 +167,7 @@ async def auto_publish_operator_job(job_id: str) -> None:
         m.require_quality_approval(db, job)
         if target["channel_status"] != "connected" or not m.youtube_token_file(target["channel_id"]).is_file():
             raise HTTPException(status_code=409, detail="Canal sem autorização válida. Reconecte em Canais.")
-        artifact = db.execute("SELECT remote_path FROM artifacts WHERE job_id=? AND kind='video' LIMIT 1", (job_id,)).fetchone()
+        artifact = db.execute("SELECT * FROM artifacts WHERE job_id=? AND kind='video' ORDER BY created_at, id LIMIT 1", (job_id,)).fetchone()
         stored = db.execute("SELECT value_json FROM job_metadata WHERE job_id=?", (job_id,)).fetchone()
         if not artifact or not stored:
             raise HTTPException(status_code=409, detail="Vídeo final ou metadados ausentes.")
@@ -188,7 +188,7 @@ async def auto_publish_operator_job(job_id: str) -> None:
     with tempfile.TemporaryDirectory() as folder:
         video_path = Path(folder) / "video.mp4"
         async def video() -> Path:
-            await m.download_turbo_file(artifact["remote_path"], video_path)
+            await m.fetch_video_file(job_id, artifact, video_path)
             if not video_path.is_file() or video_path.stat().st_size == 0:
                 raise HTTPException(status_code=502, detail="O vídeo final está vazio.")
             with m.database() as db:

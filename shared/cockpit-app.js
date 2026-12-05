@@ -258,7 +258,15 @@
   D.__go = go; // lets moneyprinter-runtime.js jump to Visão geral once a video finishes
   D.__refreshTopbar = renderSbStatus; // status/notifications-only repaint, keeps form fields intact
   // Repaints the grid after a job/video changes, but never under an open publish form.
-  D.__refreshBiblioteca = () => { if (S.view === "producoes" && document.getElementById("bibPublishSlot")?.hidden !== false) renderView(); };
+  // Also skipped when nothing listed changed, or while a video plays: a repaint rebuilds the player and the search field.
+  let bibPainted = "";
+  D.__refreshBiblioteca = () => {
+    if (S.view !== "producoes" || document.getElementById("bibPublishSlot")?.hidden === false) return;
+    const listed = JSON.stringify([D.PENDING_JOBS, D.VIDEOS]);
+    if (listed === bibPainted || [...document.querySelectorAll("#viewBody video")].some(video => !video.paused && !video.ended)) return;
+    bibPainted = listed;
+    renderView();
+  };
 
   /* ── popovers ───────────────────────────────── */
   function closePops() { document.querySelectorAll(".pop.is-open").forEach(p => p.classList.remove("is-open")); }
@@ -326,14 +334,17 @@
     const bibDel = t.closest("[data-bib-del-kind]");
     if (bibDel) {
       const kind = bibDel.dataset.bibDelKind, idx = +bibDel.dataset.bibDelIdx;
-      const entry = D.VIDEOS[kind][idx];
-      const jobId = entry && entry[4];
+      // The job id, not the index: syncVideos can reorder D.VIDEOS while the inspector stays open.
+      const jobId = bibDel.dataset.bibDelJob;
+      if (!confirm("Excluir este vídeo? Essa ação não pode ser desfeita.")) return;
       (jobId && window.MoneyPrinterRuntime ? window.MoneyPrinterRuntime.deleteJob(jobId) : Promise.resolve(D.VIDEOS[kind].splice(idx, 1)))
         .then(() => { showToast("Vídeo excluído"); renderView(); })
         .catch(error => showToast(error.message));
       return;
     }
     const openJobBtn = t.closest("[data-open-job]"); if (openJobBtn) { D.__openJob?.(openJobBtn.dataset.openJob); return; }
+    const openBatchBtn = t.closest("[data-open-batch]");
+    if (openBatchBtn) { window.MoneyPrinterRuntime.openGeneration(openBatchBtn.dataset.openBatch, openBatchBtn.dataset.batchFormat); return; }
     const stopJobBtn = t.closest("[data-stop-job]");
     if (stopJobBtn) {
       if (!confirm("Parar esta geração? O vídeo em andamento será perdido.")) return;
@@ -865,8 +876,9 @@
       vidBody.addEventListener("click", async e => {
         const del = e.target.closest("[data-vid-del-kind]");
         if (del) {
-          const entry = D.VIDEOS[del.dataset.vidDelKind][+del.dataset.vidDelIdx];
-          const jobId = entry && entry[4];
+          // The job id, not the list index: a background sync can reorder D.VIDEOS under an open menu.
+          const jobId = del.dataset.vidDelJob;
+          if (!confirm("Excluir este vídeo? Essa ação não pode ser desfeita.")) return;
           if (jobId && window.MoneyPrinterRuntime) {
             try { await window.MoneyPrinterRuntime.deleteJob(jobId); showToast("Vídeo excluído"); }
             catch (error) { showToast(error.message); }
