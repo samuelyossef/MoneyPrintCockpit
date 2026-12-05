@@ -1221,7 +1221,7 @@ at HttpRouter.dispatch (server/router.ts:91)</pre>`,
       <div class="card" style="margin-bottom:0">
         <div class="card-hd"><span class="card-title">Thumbnail com IA</span></div>
         <div class="card-bd" style="display:flex;flex-direction:column;gap:16px">
-          <div class="card-note" style="font-family:inherit">Cada canal tem o seu prompt do sistema de thumbnail, aplicado em toda thumbnail gerada para ele, junto do estilo visual do canal. A thumbnail só pode ser gerada para vídeos já concluídos${isLong ? "" : "; se o canal for do YouTube, ela é enviada junto na publicação"}.</div>
+          <div class="card-note" style="font-family:inherit">Cada canal tem o seu prompt do sistema de thumbnail, aplicado em toda thumbnail gerada para ele, junto do estilo visual do canal. A thumbnail é gerada automaticamente quando o vídeo termina, a partir do tema e do roteiro dele; esta aba abre no vídeo do momento e você pode gerar de novo${isLong ? "" : ". Se o canal for do YouTube, ela é enviada junto na publicação"}.</div>
           <div class="grid2" style="margin:0">
             <div class="md-field"><label>Canal</label><select class="set-select" style="width:100%" id="thbChannel"><option value="">Selecione um canal…</option>${channels.map(c => `<option value="${esc(c.id)}">${esc(c.name)} · ${esc(c.platform)}</option>`).join("")}</select></div>
             <div class="md-field"><label>Vídeo</label><select class="set-select" style="width:100%" id="thbVideo"><option value="">Selecione um vídeo concluído…</option></select></div>
@@ -1230,8 +1230,9 @@ at HttpRouter.dispatch (server/router.ts:91)</pre>`,
             <textarea class="np-input" id="thbSystemPrompt" rows="8" maxlength="1000" style="width:100%;resize:vertical" placeholder="Ex: Rosto em close com expressão de surpresa, fundo amarelo saturado, alto contraste, sem texto."></textarea>
             <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><button class="btn sm" id="thbSaveBtn" type="button">Salvar no canal</button><span class="card-note" id="thbSaveNote" role="status" style="font-family:inherit"></span></div></div>
           <div class="md-field"><label>Ideia desta thumbnail (opcional)</label>
-            <input class="np-input" id="thbIdea" maxlength="1000" style="width:100%" placeholder="Deixe vazio para gerar a partir do título do vídeo" /></div>
-          <button class="btn primary" id="thbGenBtn" type="button" style="width:100%;padding:11px">Gerar thumbnail</button>
+            <input class="np-input" id="thbIdea" maxlength="1000" style="width:100%" placeholder="Deixe vazio: a IA cria a cena a partir do tema e do roteiro do vídeo" /></div>
+          <div class="card-note" id="thbStatus" role="status" style="font-family:inherit;min-height:1.4em"></div>
+          <button class="btn primary" id="thbGenBtn" type="button" style="width:100%;padding:11px">Gerar de novo</button>
           <div id="thbResult" hidden>
             <img id="thbImg" alt="Thumbnail gerada" style="width:100%;max-width:480px;border-radius:8px;display:block" />
             <a class="btn sm" id="thbDownload" style="margin-top:8px;display:inline-block" download="thumbnail.jpg">Baixar</a>

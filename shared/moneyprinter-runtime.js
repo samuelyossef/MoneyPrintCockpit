@@ -650,19 +650,29 @@
     bindThumbnailTab(body, notify);
   }
 
-  /* "Thumbnail" tab: the channel's standing prompt is stored on the channel (so each keeps its look);
-     the gateway composes the rest (channel style + this video's title or the idea typed here). */
+  /* "Thumbnail" tab. The gateway writes the thumbnail by itself when a video finishes (from its topic and script,
+     plus the channel's standing prompt), so the tab opens on the video of the moment and its channel, shows the
+     state, and follows it until the image is there. The channel's prompt is stored on the channel. */
   function bindThumbnailTab(body, notify) {
     const $ = selector => body.querySelector(selector);
     const channelSelect = $("#thbChannel"), videoSelect = $("#thbVideo");
     if (!channelSelect || !videoSelect || channelSelect.dataset.bound) return;
     channelSelect.dataset.bound = "true";
     const videos = () => window.CK.VIDEOS[screenFormat(body) === "long" ? "horiz" : "vert"];
+    // The video being generated, or just generated, on this screen; else the latest finished one.
+    const currentJob = () => {
+      const format = screenFormat(body);
+      return activeJob && activeJob.format === format ? activeJob : ((window.CK.LATEST_JOB || {})[format] || null);
+    };
+    // Only a real click counts as the user's choice; the automatic selection must not stop later automatic ones.
+    [channelSelect, videoSelect].forEach(select => select.addEventListener("change", event => { if (event.isTrusted) select.dataset.touched = "true"; }));
     // syncVideos only repaints the video grid, so the list is refilled whenever the tab is opened.
     const fillVideos = () => {
-      const chosen = videoSelect.value;
-      videoSelect.innerHTML = `<option value="">Selecione um vídeo concluído…</option>` + videos().map(v => `<option value="${esc(v[4])}">${esc(v[2])}</option>`).join("");
-      videoSelect.value = videos().some(v => v[4] === chosen) ? chosen : "";
+      const list = videos(), chosen = videoSelect.value, live = currentJob();
+      videoSelect.innerHTML = `<option value="">Selecione um vídeo concluído…</option>` + list.map(v => `<option value="${esc(v[4])}">${esc(v[2])}</option>`).join("");
+      const keep = list.some(v => v[4] === chosen) ? chosen : "";
+      const automatic = live && list.some(v => v[4] === live.id) ? live.id : "";
+      videoSelect.value = videoSelect.dataset.touched ? keep : (automatic || keep);
     };
     const showThumb = job => {
       const result = $("#thbResult");
@@ -670,6 +680,13 @@
       if (result.hidden) return;
       const url = `${API}/jobs/${job.id}/thumbnail?t=${job.thumbnail_updated_at}`;
       $("#thbImg").src = url; $("#thbDownload").href = url;
+    };
+    const describe = job => {
+      if (!job) return "";
+      if (job.state === "queued" || job.state === "running") return "Gerando o vídeo… a thumbnail será criada quando ele terminar.";
+      if (job.thumbnail_state === "generating") return "Gerando a thumbnail a partir do tema do vídeo…";
+      if (job.thumbnail_state === "failed") return `A thumbnail automática falhou: ${job.thumbnail_error || "erro desconhecido"}. Use "Gerar de novo".`;
+      return job.thumbnail_updated_at ? "Thumbnail pronta." : "";
     };
     const note = text => { $("#thbSaveNote").textContent = text; };
     let loadedFor = null; // a channel re-sync fires "change" again; it must not overwrite what is being typed
@@ -679,9 +696,27 @@
       $("#thbSystemPrompt").value = (channelById(loadedFor) || {}).thumbnail_prompt || "";
       note("");
     });
-    videoSelect.addEventListener("change", async () => {
-      try { showThumb(videoSelect.value ? await request(`/jobs/${videoSelect.value}`) : null); } catch (_) { showThumb(null); }
-    });
+    let timer = null;
+    const refresh = async () => {
+      clearTimeout(timer);
+      const pane = $('[data-genpane="thumbnail"]');
+      if (!document.contains(channelSelect) || !pane || pane.hidden) return; // opening the tab starts it again
+      const id = videoSelect.value || (currentJob() || {}).id; // an unfinished video is not in the list yet
+      let job = null;
+      try { job = id ? await request(`/jobs/${id}`) : null; } catch (_) { /* keeps the last state */ }
+      if (job && (job.state === "completed" || job.state === "approved") && ![...videoSelect.options].some(o => o.value === job.id)) {
+        await syncVideos(); // the video just finished: it enters the list, and the automatic selection takes it
+        fillVideos();
+      }
+      if (job && !channelSelect.dataset.touched) {
+        const target = (job.publications || []).find(p => p.channel_id && [...channelSelect.options].some(o => o.value === p.channel_id));
+        if (target && channelSelect.value !== target.channel_id) { channelSelect.value = target.channel_id; channelSelect.dispatchEvent(new Event("change")); }
+      }
+      showThumb(job);
+      $("#thbStatus").textContent = describe(job);
+      if (job && (job.state === "queued" || job.state === "running" || job.thumbnail_state === "generating")) timer = setTimeout(refresh, 5000);
+    };
+    videoSelect.addEventListener("change", refresh);
     const saveToChannel = async () => {
       const channel = channelById(channelSelect.value), text = $("#thbSystemPrompt").value.trim();
       if (!channel) throw new Error("Selecione o canal.");
@@ -701,12 +736,17 @@
       if (!channelSelect.value) throw new Error("Selecione o canal.");
       if (!videoSelect.value) throw new Error("Selecione um vídeo concluído.");
       await saveToChannel();
-      const job = await request(`/jobs/${videoSelect.value}/thumbnail`, { method: "POST", body: JSON.stringify({ channel_id: channelSelect.value, prompt: $("#thbIdea").value.trim() }) });
-      showThumb(job);
-      notify("Thumbnail gerada.");
+      $("#thbStatus").textContent = "Gerando a thumbnail a partir do tema do vídeo…";
+      try {
+        const job = await request(`/jobs/${videoSelect.value}/thumbnail`, { method: "POST", body: JSON.stringify({ channel_id: channelSelect.value, prompt: $("#thbIdea").value.trim() }) });
+        showThumb(job);
+        $("#thbStatus").textContent = describe(job);
+        notify("Thumbnail gerada.");
+      } catch (error) { $("#thbStatus").textContent = `Falhou: ${error.message}`; throw error; }
     });
+    const open = () => { fillVideos(); refresh(); };
     const tab = $('[data-gentab="thumbnail"]');
-    if (tab) tab.addEventListener("click", fillVideos);
+    if (tab) tab.addEventListener("click", () => setTimeout(open)); // after the shared handler shows the pane
     fillVideos();
   }
 

@@ -133,6 +133,10 @@ def initialize_database() -> None:
             db.execute("UPDATE video_jobs SET format = CASE WHEN json_extract(request_json, '$.video_aspect') = '16:9' THEN 'long' ELSE 'short' END")
         if "created_by" not in job_columns:
             db.execute("ALTER TABLE video_jobs ADD COLUMN created_by TEXT")
+        # thumbnail_state: '' (never tried) -> generating -> done | failed; the automatic attempt claims '' once.
+        for column, ddl in (("thumbnail_state", "TEXT NOT NULL DEFAULT ''"), ("thumbnail_error", "TEXT")):
+            if column not in job_columns:
+                db.execute(f"ALTER TABLE video_jobs ADD COLUMN {column} {ddl}")
         publication_columns = {column["name"] for column in db.execute("PRAGMA table_info(publications)")}
         if "scheduled_at" not in publication_columns:
             db.execute("ALTER TABLE publications ADD COLUMN scheduled_at TEXT")
@@ -368,7 +372,16 @@ async def reconcile_job(job_id: str) -> dict[str, Any]:
                 )
         db.commit()
         current = db.execute("SELECT * FROM video_jobs WHERE id = ?", (job_id,)).fetchone()
-        return row_as_job(current, db)
+        result = row_as_job(current, db)
+    # Only the transition counts, so already-finished videos never get a retroactive (paid) thumbnail.
+    if state == "completed" and job["state"] not in METADATA_STATES and config_value("nvidia_api_key"):
+        task = asyncio.create_task(auto_thumbnail(job_id))
+        background_tasks.add(task)  # the loop only holds weak references to tasks
+        task.add_done_callback(background_tasks.discard)
+    return result
+
+
+background_tasks: set[asyncio.Task] = set()
 
 
 async def reconcile_stale_jobs() -> None:
@@ -1813,8 +1826,72 @@ async def generate_image(prompt: str, width: int = THUMBNAIL_WIDTH, height: int 
 
 
 class ThumbnailInput(BaseModel):
-    prompt: str = Field(default="", max_length=1000)  # this thumbnail's own idea; replaces only the default wording
-    channel_id: str | None = None  # whose thumbnail prompt and style apply; default: the job's YouTube channel
+    prompt: str = Field(default="", max_length=1000)  # this thumbnail's own idea; replaces the AI-written scene
+    channel_id: str | None = None  # whose thumbnail prompt and style apply; default: the channel the video is for
+
+
+async def thumbnail_scene(subject: str, title: str | None, script: str) -> str:
+    """One English sentence describing the cover, written from what the video is actually about (the
+    image model ignores raw Portuguese titles). Empty when the LLM is unavailable: the thumbnail then
+    falls back to the plain title instead of failing."""
+    try:
+        text = await llm_chat(
+            "Você cria a capa (thumbnail) de um vídeo do YouTube.\n"
+            f"Tema: {subject}\nTítulo: {title or subject}\nRoteiro (início): {script[:1500]}\n"
+            "Descreva em INGLÊS, em uma única frase de até 40 palavras, UMA cena de capa que represente o assunto "
+            "(sujeito principal, ação ou emoção, enquadramento), sem texto, letras nem logotipos. Responda apenas a frase."
+        )
+    except Exception as exc:
+        logger.warning("Cena da thumbnail indisponível, usando o título: %s", getattr(exc, "detail", exc))
+        return ""
+    return re.sub(r"\s+", " ", text).strip(" \"'")[:300]
+
+
+def set_thumbnail_state(job_id: str, state: str, error: str | None = None) -> None:
+    with database() as db:
+        db.execute("UPDATE video_jobs SET thumbnail_state=?, thumbnail_error=? WHERE id=?", (state, error, job_id))
+
+
+async def render_thumbnail(job_id: str, channel_id: str | None = None, idea: str = "") -> None:
+    """Writes runtime/thumbnails/<job>.jpg. Shared by the button and the automatic run at completion."""
+    with database() as db:
+        job = job_row_or_404(db, job_id)
+        stored = db.execute("SELECT value_json FROM job_metadata WHERE job_id=?", (job_id,)).fetchone()
+        # Without an explicit channel, the one the video is for (YouTube first): its rules apply.
+        channel = channel_row_or_404(db, channel_id) if channel_id else db.execute(
+            "SELECT channels.* FROM publications JOIN channels ON channels.id = publications.channel_id "
+            "WHERE publications.job_id=? ORDER BY publications.platform='youtube' DESC LIMIT 1", (job_id,),
+        ).fetchone()
+    title = json.loads(stored["value_json"]).get("title") if stored else None
+    # The channel's standing rules always apply; only the wording after them is replaceable.
+    rules, style = (channel["thumbnail_prompt"].strip(), channel["visual_style"].strip()) if channel else ("", "")
+    head = " ".join(part for part in (rules, f"Visual style: {style}." if style else "") if part)
+    if idea:
+        body = idea
+    else:
+        script = job["script"] or json.loads(job["turbo_payload_json"]).get("script") or ""
+        scene = await thumbnail_scene(job["subject"], title, script)
+        wording = "YouTube thumbnail, bold eye-catching composition, cinematic lighting, no text or letters"
+        body = f"{wording}: {scene}" if scene else f"{wording}, about: {title or job['subject']}"
+    image = await generate_image(f"{head} {body}".strip())
+    path = thumbnail_path(job_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(image)
+
+
+async def auto_thumbnail(job_id: str) -> None:
+    """Runs once per video, right after it completes. A failure (e.g. NVIDIA down) is recorded and never retried
+    by itself: the Thumbnail tab shows it and offers the button."""
+    with database() as db:
+        claimed = db.execute("UPDATE video_jobs SET thumbnail_state='generating', thumbnail_error=NULL WHERE id=? AND thumbnail_state=''", (job_id,)).rowcount
+    if claimed != 1:  # another reconcile got here first
+        return
+    try:
+        await render_thumbnail(job_id)
+        set_thumbnail_state(job_id, "done")
+    except Exception as exc:
+        logger.warning("Thumbnail automática do trabalho %s falhou: %s", job_id, getattr(exc, "detail", exc))
+        set_thumbnail_state(job_id, "failed", str(getattr(exc, "detail", exc))[:500])
 
 
 @app.post("/api/jobs/{job_id}/thumbnail")
@@ -1822,23 +1899,15 @@ async def create_thumbnail(job_id: str, input: ThumbnailInput | None = None) -> 
     input = input or ThumbnailInput()
     with database() as db:
         job = job_row_or_404(db, job_id)
-        stored = db.execute("SELECT value_json FROM job_metadata WHERE job_id=?", (job_id,)).fetchone()
-        channel = channel_row_or_404(db, input.channel_id) if input.channel_id else db.execute(
-            "SELECT channels.* FROM publications JOIN channels ON channels.id = publications.channel_id "
-            "WHERE publications.job_id=? AND publications.platform='youtube'", (job_id,),
-        ).fetchone()
     if job["state"] not in METADATA_STATES:
         raise HTTPException(status_code=409, detail="Só é possível gerar thumbnail para vídeos concluídos")
-    title = json.loads(stored["value_json"]).get("title") if stored else None
-    # The channel's standing rules always apply; only the wording after them is replaceable.
-    rules, style = (channel["thumbnail_prompt"].strip(), channel["visual_style"].strip()) if channel else ("", "")
-    head = " ".join(part for part in (rules, f"Visual style: {style}." if style else "") if part)
-    body = input.prompt.strip() or f"YouTube thumbnail, bold eye-catching composition, cinematic lighting, no text or letters, about: {title or job['subject']}"
-    prompt = f"{head} {body}".strip()
-    image = await generate_image(prompt)
-    path = thumbnail_path(job_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(image)
+    set_thumbnail_state(job_id, "generating")
+    try:
+        await render_thumbnail(job_id, input.channel_id, input.prompt.strip())
+    except Exception as exc:
+        set_thumbnail_state(job_id, "failed", str(getattr(exc, "detail", exc))[:500])
+        raise
+    set_thumbnail_state(job_id, "done")
     with database() as db:
         return row_as_job(job_row_or_404(db, job_id), db)
 
