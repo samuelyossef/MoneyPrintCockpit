@@ -1261,6 +1261,56 @@ class GatewayContractTests(unittest.TestCase):
             asyncio.run(both())
         self.assertEqual(len(calls), 1)
 
+    def test_long_channel_rules_never_crowd_out_the_scene(self):
+        from unittest.mock import AsyncMock
+        channel_id = self._channel()
+        self._completed_job(channel_id)
+        with self.main.database() as db:
+            db.execute("UPDATE channels SET visual_style=?, thumbnail_prompt=? WHERE id=?", ("s" * 1000, "p" * 1000, channel_id))
+        with patch.object(self.main, "generate_image", new=AsyncMock(return_value=b"jpeg-bytes")) as generate,                 patch.object(self.main, "llm_chat", new=self._async_return("an octopus")):
+            asyncio.run(self.main.create_thumbnail("job-1", self.main.ThumbnailInput(channel_id=channel_id)))
+        self.assertTrue(generate.await_args.args[0].endswith("no text or letters: an octopus"))
+
+    def test_abandoned_generating_thumbnail_is_reset_on_startup(self):
+        self._completed_job()
+        with self.main.database() as db:
+            db.execute("UPDATE video_jobs SET thumbnail_state='generating', thumbnail_error='old'")
+        self.main.recover_abandoned_thumbnails()
+        with self.main.database() as db:
+            row = db.execute("SELECT thumbnail_state, thumbnail_error FROM video_jobs WHERE id='job-1'").fetchone()
+        self.assertEqual(row["thumbnail_state"], "")
+
+    def test_manual_render_waits_for_an_in_flight_automatic_one_instead_of_racing_it(self):
+        channel_id = self._channel()
+        self._completed_job(channel_id)
+        order = []
+
+        async def slow_auto_image(prompt, *size):
+            order.append("auto-start")
+            await asyncio.sleep(0.05)
+            order.append("auto-done")
+            return b"auto-jpeg"
+
+        async def fast_manual_image(prompt, *size):
+            order.append("manual-done")
+            return b"manual-jpeg"
+
+        async def run_both():
+            auto = asyncio.create_task(self.main.auto_thumbnail("job-1"))
+            await asyncio.sleep(0.01)  # let the automatic render claim the row and start generating
+
+            async def manual():
+                with patch.object(self.main, "generate_image", new=fast_manual_image):
+                    await self.main.create_thumbnail("job-1", self.main.ThumbnailInput(channel_id=channel_id))
+            manual_task = asyncio.create_task(manual())
+            await asyncio.gather(auto, manual_task)
+
+        with patch.object(self.main, "generate_image", new=slow_auto_image), patch.object(self.main, "llm_chat", new=self._async_return("a scene")):
+            asyncio.run(run_both())
+        # The manual render is serialized after the automatic one, so its image is the one left on disk.
+        self.assertEqual(order, ["auto-start", "auto-done", "manual-done"])
+        self.assertEqual(self.main.thumbnail_path("job-1").read_bytes(), b"manual-jpeg")
+
     def test_job_language_follows_the_youtube_channel_not_the_stale_column(self):
         # Regression: video_jobs.channel_id is never written by create_job (only by the
         # pre-multi-channel migration backfill), so job_language must resolve the channel

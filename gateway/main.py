@@ -128,6 +128,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         ensure_media_bucket()
     except ObjectStorageUnavailable as exc:
         logging.getLogger("cockpit.growth").warning("Object storage indisponível; geração legada preservada: %s", exc)
+    recover_abandoned_thumbnails()
     await reconcile_stale_jobs()
     yield
 
@@ -565,7 +566,7 @@ from gateway.routers.assistant import assistant_chat, delete_conversation, get_c
 from gateway.routers.scripts import long_script, long_script_stream, script_proposal, script_reference, script_terms, short_script
 from gateway.routers.channels import delete_channel, list_channels, patch_channel, refresh_channel, tiktok_connect, tiktok_reconnect_link, youtube_auth_callback, youtube_connect
 from gateway.routers.agents import analytics_overview, analytics_platform_overview, list_operators, list_schedule, put_operator, refresh_analytics, run_operator, strategy
-from gateway.services.visuals import ai_image_materials, auto_thumbnail, generate_image, generate_video, render_thumbnail, review_job as review_video_job, set_thumbnail_state, thumbnail_path, thumbnail_scene
+from gateway.services.visuals import ai_image_materials, auto_thumbnail, generate_image, generate_video, recover_abandoned_thumbnails, render_thumbnail, review_job as review_video_job, set_thumbnail_state, thumbnail_path, thumbnail_scene
 
 
 # Domain services: implementations live in gateway/services; this module stays the

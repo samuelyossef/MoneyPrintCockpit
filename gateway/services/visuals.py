@@ -58,38 +58,62 @@ async def thumbnail_scene(subject: str, title: str | None, script: str) -> str:
     return re.sub(r"\s+", " ", text).strip(" \"'")[:300]
 
 
+_render_locks: dict[str, asyncio.Lock] = {}
+
+
+def _render_lock(job_id: str) -> asyncio.Lock:
+    # One lock per job, created on first use; a manual click and the automatic run on the same
+    # job must never write thumbnail_path() at the same time (last write wins on disk).
+    lock = _render_locks.get(job_id)
+    if lock is None:
+        lock = _render_locks[job_id] = asyncio.Lock()
+    return lock
+
+
 async def render_thumbnail(job_id: str, channel_id: str | None = None, idea: str = "") -> None:
-    """Writes runtime/thumbnails/<job>.jpg. Shared by the manual button and the automatic run at completion."""
+    """Writes runtime/thumbnails/<job>.jpg. Shared by the manual button and the automatic run at completion;
+    serialized per job so a manual click during an automatic render waits instead of racing it."""
+    async with _render_lock(job_id):
+        with m.database() as db:
+            job = m.job_row_or_404(db, job_id)
+            target_ids = {row["channel_id"] for row in db.execute(
+                "SELECT channel_id FROM publications WHERE job_id=? AND platform='youtube' AND channel_id IS NOT NULL", (job_id,)
+            )}
+            channel_id = channel_id or next(iter(target_ids), None)
+            if channel_id and channel_id not in target_ids:
+                raise HTTPException(status_code=409, detail="Escolha um canal do YouTube associado a este vídeo.")
+            channel = m.channel_row_or_404(db, channel_id) if channel_id else None
+            metadata = db.execute("SELECT value_json FROM job_metadata WHERE job_id=?", (job_id,)).fetchone()
+        title = json.loads(metadata["value_json"]).get("title") if metadata else None
+        standing = str(channel["thumbnail_prompt"] or "") if channel else ""
+        visual_style = str(channel["visual_style"] or "") if channel else ""
+        # Capped well under generate_image's prompt limit so the channel's own (up to ~2000-char)
+        # rules can never crowd out the scene appended after them.
+        head = " ".join(part for part in (standing, f"Visual style: {visual_style}." if visual_style else "") if part)[:1000]
+        if idea:
+            body = idea
+        else:
+            scene = await thumbnail_scene(job["subject"], title, job["script"] or "")
+            wording = "bold clear composition, cinematic lighting, no text or letters"
+            body = f"{wording}: {scene}" if scene else f"YouTube thumbnail, {wording}, about: {title or job['subject']}"
+        prompt = f"{head} {body}".strip()
+        image = await m.generate_image(prompt, 1344, 768)
+        path = thumbnail_path(job_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(f"{path.stem}.{uuid4().hex}.tmp")
+        try:
+            temporary.write_bytes(image)
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def recover_abandoned_thumbnails() -> None:
+    """A thumbnail left 'generating' when the gateway last stopped has no task still rendering it (the
+    in-memory claim and lock do not survive a restart); clear it at startup so auto_thumbnail can claim
+    it again and the UI stops reporting a render that is not actually running."""
     with m.database() as db:
-        job = m.job_row_or_404(db, job_id)
-        target_ids = {row["channel_id"] for row in db.execute(
-            "SELECT channel_id FROM publications WHERE job_id=? AND platform='youtube' AND channel_id IS NOT NULL", (job_id,)
-        )}
-        channel_id = channel_id or next(iter(target_ids), None)
-        if channel_id and channel_id not in target_ids:
-            raise HTTPException(status_code=409, detail="Escolha um canal do YouTube associado a este vídeo.")
-        channel = m.channel_row_or_404(db, channel_id) if channel_id else None
-        metadata = db.execute("SELECT value_json FROM job_metadata WHERE job_id=?", (job_id,)).fetchone()
-    title = json.loads(metadata["value_json"]).get("title") if metadata else None
-    standing = str(channel["thumbnail_prompt"] or "") if channel else ""
-    visual_style = str(channel["visual_style"] or "") if channel else ""
-    head = " ".join(part for part in (standing, f"Visual style: {visual_style}." if visual_style else "") if part)
-    if idea:
-        body = idea
-    else:
-        scene = await thumbnail_scene(job["subject"], title, job["script"] or "")
-        wording = "bold clear composition, cinematic lighting, no text or letters"
-        body = f"{wording}: {scene}" if scene else f"YouTube thumbnail, {wording}, about: {title or job['subject']}"
-    prompt = f"{head} {body}".strip()
-    image = await m.generate_image(prompt, 1344, 768)
-    path = thumbnail_path(job_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f"{path.stem}.{uuid4().hex}.tmp")
-    try:
-        temporary.write_bytes(image)
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
+        db.execute("UPDATE video_jobs SET thumbnail_state='' WHERE thumbnail_state='generating'")
 
 
 async def auto_thumbnail(job_id: str) -> None:
