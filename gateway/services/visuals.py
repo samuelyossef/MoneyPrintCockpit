@@ -7,6 +7,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -33,6 +34,80 @@ def thumbnail_path(job_id: str) -> Path:
     except ValueError:
         safe_id = hashlib.sha256(job_id.encode("utf-8")).hexdigest()
     return m.DATA_DIR / "thumbnails" / f"{safe_id}.jpg"
+
+
+def set_thumbnail_state(job_id: str, state: str, error: str | None = None) -> None:
+    with m.database() as db:
+        db.execute("UPDATE video_jobs SET thumbnail_state=?, thumbnail_error=? WHERE id=?", (state, error, job_id))
+
+
+async def thumbnail_scene(subject: str, title: str | None, script: str) -> str:
+    """One English sentence describing the cover, written from what the video is actually about (the
+    image model ignores raw Portuguese titles). Empty when the LLM is unavailable: the thumbnail then
+    falls back to the plain title instead of failing."""
+    try:
+        text = await m.llm_chat(
+            "Você cria a capa (thumbnail) de um vídeo do YouTube.\n"
+            f"Tema: {subject}\nTítulo: {title or subject}\nRoteiro (início): {script[:1500]}\n"
+            "Descreva em INGLÊS, em uma única frase de até 40 palavras, UMA cena de capa que represente o assunto "
+            "(sujeito principal, ação ou emoção, enquadramento), sem texto, letras nem logotipos. Responda apenas a frase."
+        )
+    except Exception as exc:
+        logger.warning("Cena da thumbnail indisponível, usando o título: %s", getattr(exc, "detail", exc))
+        return ""
+    return re.sub(r"\s+", " ", text).strip(" \"'")[:300]
+
+
+async def render_thumbnail(job_id: str, channel_id: str | None = None, idea: str = "") -> None:
+    """Writes runtime/thumbnails/<job>.jpg. Shared by the manual button and the automatic run at completion."""
+    with m.database() as db:
+        job = m.job_row_or_404(db, job_id)
+        target_ids = {row["channel_id"] for row in db.execute(
+            "SELECT channel_id FROM publications WHERE job_id=? AND platform='youtube' AND channel_id IS NOT NULL", (job_id,)
+        )}
+        channel_id = channel_id or next(iter(target_ids), None)
+        if channel_id and channel_id not in target_ids:
+            raise HTTPException(status_code=409, detail="Escolha um canal do YouTube associado a este vídeo.")
+        channel = m.channel_row_or_404(db, channel_id) if channel_id else None
+        metadata = db.execute("SELECT value_json FROM job_metadata WHERE job_id=?", (job_id,)).fetchone()
+    title = json.loads(metadata["value_json"]).get("title") if metadata else None
+    standing = str(channel["thumbnail_prompt"] or "") if channel else ""
+    visual_style = str(channel["visual_style"] or "") if channel else ""
+    head = " ".join(part for part in (standing, f"Visual style: {visual_style}." if visual_style else "") if part)
+    if idea:
+        body = idea
+    else:
+        scene = await thumbnail_scene(job["subject"], title, job["script"] or "")
+        wording = "bold clear composition, cinematic lighting, no text or letters"
+        body = f"{wording}: {scene}" if scene else f"YouTube thumbnail, {wording}, about: {title or job['subject']}"
+    prompt = f"{head} {body}".strip()
+    image = await m.generate_image(prompt, 1344, 768)
+    path = thumbnail_path(job_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f"{path.stem}.{uuid4().hex}.tmp")
+    try:
+        temporary.write_bytes(image)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+async def auto_thumbnail(job_id: str) -> None:
+    """Runs once per video, right after it completes. A failure (e.g. the image provider down) is
+    recorded and never retried by itself: the Thumbnail tab shows it and offers the manual button."""
+    with m.database() as db:
+        claimed = db.execute(
+            "UPDATE video_jobs SET thumbnail_state='generating', thumbnail_error=NULL WHERE id=? AND thumbnail_state=''",
+            (job_id,),
+        ).rowcount
+    if claimed != 1:  # another reconcile got here first
+        return
+    try:
+        await render_thumbnail(job_id)
+        set_thumbnail_state(job_id, "done")
+    except Exception as exc:
+        logger.warning("Thumbnail automática do trabalho %s falhou: %s", job_id, getattr(exc, "detail", exc))
+        set_thumbnail_state(job_id, "failed", str(getattr(exc, "detail", exc))[:500])
 
 
 async def generate_image(prompt: str, width: int, height: int) -> bytes:

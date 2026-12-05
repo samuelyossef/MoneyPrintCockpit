@@ -1291,13 +1291,14 @@ window.CKV = (function () {
   function thumbnailPane(format) {
     const channels = D.CHANNELS.filter(c => c.status === "connected" && (format === "short" || c.platform === "YouTube"));
     return `<div class="card" style="margin-bottom:0"><div class="card-hd"><span class="card-title">Thumbnail com IA</span></div><div class="card-bd" style="display:flex;flex-direction:column;gap:12px">
-      <div class="card-note">A thumbnail usa o estilo visual e o prompt do canal. Só pode ser gerada para vídeos concluídos; no YouTube será enviada durante a publicação.</div>
+      <div class="card-note">A thumbnail é gerada automaticamente quando o vídeo termina, a partir do tema e do roteiro dele; esta aba abre no vídeo do momento e você pode gerar de novo. No YouTube ela é enviada durante a publicação.</div>
       <div class="grid2"><label class="md-field">Canal<select class="set-select" id="thbChannel"><option value="">Selecione…</option>${channels.map(c => `<option value="${esc(c.id)}">${esc(c.name)} · ${esc(c.platform)}</option>`).join("")}</select></label>
       <label class="md-field">Vídeo concluído<select class="set-select" id="thbVideo"><option value="">Selecione um vídeo…</option></select></label></div>
       <label class="md-field">Prompt padrão do canal<textarea class="np-input" id="thbSystemPrompt" rows="4" maxlength="1000" placeholder="Identidade visual recorrente"></textarea></label>
       <div><button class="btn sm" id="thbSaveBtn" type="button">Salvar prompt no canal</button> <span class="card-note" id="thbSaveNote" role="status"></span></div>
-      <label class="md-field">Ideia desta thumbnail (opcional)<input class="np-input" id="thbIdea" maxlength="1000" placeholder="Vazio para usar o título do vídeo" /></label>
-      <button class="btn primary" id="thbGenBtn" type="button">Gerar thumbnail</button>
+      <label class="md-field">Ideia desta thumbnail (opcional)<input class="np-input" id="thbIdea" maxlength="1000" placeholder="Vazio: a IA cria a cena a partir do tema e do roteiro do vídeo" /></label>
+      <div class="card-note" id="thbStatus" role="status" style="min-height:1.4em"></div>
+      <button class="btn primary" id="thbGenBtn" type="button">Gerar de novo</button>
       <div id="thbResult" hidden><img id="thbImg" alt="Thumbnail gerada" style="width:100%;max-width:480px;border-radius:8px" /><a class="btn sm" id="thbDownload" download="thumbnail.jpg">Baixar</a></div>
     </div></div>`;
   }

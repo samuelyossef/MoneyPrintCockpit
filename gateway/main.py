@@ -565,7 +565,7 @@ from gateway.routers.assistant import assistant_chat, delete_conversation, get_c
 from gateway.routers.scripts import long_script, long_script_stream, script_proposal, script_reference, script_terms, short_script
 from gateway.routers.channels import delete_channel, list_channels, patch_channel, refresh_channel, tiktok_connect, tiktok_reconnect_link, youtube_auth_callback, youtube_connect
 from gateway.routers.agents import analytics_overview, analytics_platform_overview, list_operators, list_schedule, put_operator, refresh_analytics, run_operator, strategy
-from gateway.services.visuals import ai_image_materials, generate_image, generate_video, review_job as review_video_job, thumbnail_path
+from gateway.services.visuals import ai_image_materials, auto_thumbnail, generate_image, generate_video, render_thumbnail, review_job as review_video_job, set_thumbnail_state, thumbnail_path, thumbnail_scene
 
 
 # Domain services: implementations live in gateway/services; this module stays the
@@ -627,6 +627,7 @@ from gateway.services.jobs import (  # noqa: F401
     store_metadata,
     require_quality_approval,
     job_language,
+    background_tasks,
 )
 from gateway.services.settings import (  # noqa: F401
     default_generation_settings,

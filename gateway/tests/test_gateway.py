@@ -1134,6 +1134,133 @@ class GatewayContractTests(unittest.TestCase):
         self.assertIn("Close-up", prompt)
         self.assertIn("cinematic blue", prompt)
 
+    def test_thumbnail_scene_is_written_from_the_topic_title_and_script(self):
+        channel_id = self._channel()
+        self._completed_job(channel_id)
+        self.main.put_metadata("job-1", self.main.MetadataInput(title="Polvos são gênios", description="d", tags="a,b,c"))
+        with self.main.database() as db:
+            db.execute("UPDATE video_jobs SET script='O polvo tem nove cérebros.'")
+        asked = []
+
+        async def fake_chat(prompt, json_mode=False):
+            asked.append(prompt)
+            return '  "an octopus\nsolving a puzzle"  '
+
+        with patch.object(self.main, "llm_chat", new=fake_chat):
+            scene = asyncio.run(self.main.thumbnail_scene("assunto", "Polvos são gênios", "O polvo tem nove cérebros."))
+        self.assertEqual(scene, "an octopus solving a puzzle")  # quotes and line breaks cleaned
+        self.assertTrue(all(part in asked[0] for part in ("assunto", "Polvos são gênios", "nove cérebros")))
+
+    def test_thumbnail_falls_back_to_the_title_when_the_scene_llm_fails(self):
+        from unittest.mock import AsyncMock
+        from fastapi import HTTPException
+        channel_id = self._channel()
+        self._completed_job(channel_id)
+        self.main.put_metadata("job-1", self.main.MetadataInput(title="Meu Título", description="d", tags="a,b,c"))
+
+        async def broken_chat(prompt, json_mode=False):
+            raise HTTPException(status_code=502, detail="LLM fora do ar")
+
+        with patch.object(self.main, "generate_image", new=AsyncMock(return_value=b"jpeg-bytes")) as generate, \
+                patch.object(self.main, "llm_chat", new=broken_chat):
+            asyncio.run(self.main.create_thumbnail("job-1", self.main.ThumbnailInput(channel_id=channel_id)))
+        self.assertTrue(generate.await_args.args[0].endswith("about: Meu Título"))  # the thumbnail still comes out
+
+    def _running_job_that_turbo_finished(self, channel_id=None):
+        self._completed_job(channel_id)
+        with self.main.database() as db:
+            db.execute("UPDATE video_jobs SET state='running', script='roteiro do vídeo'")
+
+        async def fake_turbo(method, path, **kwargs):
+            return type("Response", (), {"json": lambda self: {"data": {"state": "done", "videos": ["/tasks/task-1/final-1.mp4"]}}})()
+
+        return fake_turbo
+
+    def _reconcile_twice(self, fake_turbo, generate_image, configured=True):
+        from unittest.mock import patch as _patch
+        if configured:
+            self._write_config('nvidia_api_key = "nv-secret"\n')
+
+        async def go():
+            first = await self.main.reconcile_job("job-1")
+            await self.main.reconcile_job("job-1")  # a second look at the same finished job (the SSE polls repeatedly)
+            await asyncio.gather(*self.main.background_tasks)
+            return first
+
+        with _patch.object(self.main, "turbo_request", new=fake_turbo), _patch.object(self.main, "generate_image", new=generate_image), \
+                _patch.object(self.main, "llm_chat", new=self._async_return("a scene")):
+            return asyncio.run(go())
+
+    def test_completion_generates_exactly_one_thumbnail_automatically(self):
+        from unittest.mock import AsyncMock
+        calls = []
+
+        async def fake_image(prompt, *size):
+            calls.append(prompt)
+            return b"jpeg"
+
+        job = self._reconcile_twice(self._running_job_that_turbo_finished(), fake_image)
+        self.assertEqual(job["state"], "completed")
+        self.assertEqual(len(calls), 1)
+        with self.main.database() as db:
+            self.assertEqual(db.execute("SELECT thumbnail_state FROM video_jobs").fetchone()["thumbnail_state"], "done")
+        self.assertEqual(self.main.thumbnail_path("job-1").read_bytes(), b"jpeg")
+
+    def test_no_automatic_thumbnail_without_a_configured_image_provider(self):
+        calls = []
+
+        async def fake_image(prompt, *size):
+            calls.append(prompt)
+            return b"jpeg"
+
+        self._reconcile_twice(self._running_job_that_turbo_finished(), fake_image, configured=False)
+        self.assertEqual(calls, [])
+        self.assertFalse(self.main.thumbnail_path("job-1").exists())
+
+    def test_finished_videos_get_no_retroactive_thumbnail(self):
+        self._completed_job()  # already completed before this reconcile
+        calls = []
+
+        async def fake_image(prompt, *size):
+            calls.append(prompt)
+            return b"jpeg"
+
+        async def fake_turbo(method, path, **kwargs):
+            return type("Response", (), {"json": lambda self: {"data": {"state": "done", "videos": ["/tasks/task-1/final-1.mp4"]}}})()
+
+        self._reconcile_twice(fake_turbo, fake_image)
+        self.assertEqual(calls, [])
+
+    def test_failed_automatic_thumbnail_is_recorded_and_never_fails_the_video(self):
+        from fastapi import HTTPException
+
+        async def broken_image(prompt, *size):
+            raise HTTPException(status_code=502, detail="NVIDIA respondeu 500")
+
+        job = self._reconcile_twice(self._running_job_that_turbo_finished(), broken_image)
+        self.assertEqual(job["state"], "completed")
+        with self.main.database() as db:
+            row = db.execute("SELECT state, thumbnail_state, thumbnail_error FROM video_jobs").fetchone()
+        self.assertEqual((row["state"], row["thumbnail_state"]), ("completed", "failed"))
+        self.assertIn("NVIDIA respondeu 500", row["thumbnail_error"])
+
+    def test_concurrent_automatic_runs_claim_the_thumbnail_once(self):
+        channel_id = self._channel()
+        self._completed_job(channel_id)
+        calls = []
+
+        async def slow_image(prompt, *size):
+            calls.append(prompt)
+            await asyncio.sleep(0.05)
+            return b"jpeg"
+
+        async def both():
+            await asyncio.gather(self.main.auto_thumbnail("job-1"), self.main.auto_thumbnail("job-1"))
+
+        with patch.object(self.main, "generate_image", new=slow_image), patch.object(self.main, "llm_chat", new=self._async_return("a scene")):
+            asyncio.run(both())
+        self.assertEqual(len(calls), 1)
+
     def test_job_language_follows_the_youtube_channel_not_the_stale_column(self):
         # Regression: video_jobs.channel_id is never written by create_job (only by the
         # pre-multi-channel migration backfill), so job_language must resolve the channel
