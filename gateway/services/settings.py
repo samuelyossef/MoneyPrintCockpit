@@ -308,8 +308,14 @@ def nvidia_chat_body(
     }
     if model == "moonshotai/kimi-k3.1-pro":
         body.update({"temperature": 1, "reasoning_effort": "medium" if fast_script else "max"})
+    elif model == "minimaxai/minimax-m3.1-flash":
+        # Always thinks unless told not to; left alone it burns the whole max_tokens budget on hidden
+        # reasoning and returns no content for quick JSON decisions. "none" skips thinking entirely.
+        body.update({"reasoning_effort": "none" if task == "json" else "low"})
     elif model in {"z-ai/glm-5.3", "z-ai/glm-5.3-flash"}:
-        body.update({"temperature": 0.5, "top_p": 1})
+        # GLM can't disable thinking (no "none"); defaults to "max" effort and, left alone,
+        # burns the whole max_tokens budget reasoning on longer tasks like a script.
+        body.update({"temperature": 0.5, "top_p": 1, "reasoning_effort": "low"})
     elif model == "nvidia/nemotron-3.5-lightning-30b-a3b":
         body.update({"temperature": 1, "top_p": 0.95, "chat_template_kwargs": {"enable_thinking": True},
                      "reasoning_budget": body["max_tokens"]})

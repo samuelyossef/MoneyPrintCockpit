@@ -1929,7 +1929,7 @@
             "</div>";
           // Quick replies only under the newest plan, where they still apply.
           return index === last && plan ? turn.replace(/<\/div>$/, chatChips(PLAN_CHIPS) + "</div>") : turn;
-        }).join("");
+        }).join("") + (assistantChat.pending ? '<div class="chat-turn"><div class="chat-bubble">Pensando…</div></div>' : "");
       }
       scroller.scrollTop = scroller.scrollHeight;
     };
@@ -1952,15 +1952,19 @@
       input.disabled = true;
       sendButton.disabled = true;
       sendButton.classList.add("is-busy");
+      chat.pending = true;
+      repaintChat();
       try {
         const result = await request("/assistant/chat", {
           method: "POST",
           body: JSON.stringify({ messages: chat.messages.slice(-16).map(({ role, content }) => ({ role, content })), channel_id: null, mode: "plan", conversation_id: chat.id }),
         });
+        chat.pending = false;
         const batchId = result.action === "create_video" && result.data ? result.data.batch_id : null;
         const message = addMessage(chat, "assistant", result.message || "Não recebi uma resposta.", { actions: chatActions(result.action), notice: result.notice || "", batchId, choices: result.choices || [] });
         if (batchId && chat.id === assistantChat.id) followBatch(assistantChat, message, batchId);
       } catch (error) {
+        chat.pending = false;
         addMessage(chat, "assistant", "Não consegui concluir: " + error.message, { actions: errorActions(error.message) });
       } finally {
         input.disabled = false;
