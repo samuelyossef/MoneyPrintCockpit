@@ -1,0 +1,14 @@
+[request]
+method = "POST"
+path = "/api/h%C3%A9llo%20w%C3%B6rld"
+body = '{"foo":1}'
+
+[request.headers]
+content-type = "application/json"
+
+[response]
+status = 403
+optional_headers = []
+
+[response.headers]
+content-type = "application/json"

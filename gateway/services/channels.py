@@ -499,3 +499,25 @@ def schedule_publications(job_id: str, channels: list[sqlite3.Row], publish_at: 
             if not claimed:  # the database() block rolls back the channels already scheduled
                 raise HTTPException(status_code=409, detail=f"{channel['name']}: já foi enviado ou tem resultado incerto, não dá para agendar.")
         return {**m.row_as_job(m.job_row_or_404(db, job_id), db), "errors": []}
+# >>> rust-anything: channels-rs is on. `rust-anything disable ../rust/channels-rs` removes this block.
+def _rust_anything_channels_rs():
+    import importlib, os, sys
+    mode = os.environ.get("RUST_ANYTHING_MODE")
+    if mode == "old" or os.environ.get("RUST_ANYTHING_UNIT_CHANNELS") == "original":
+        return
+    at = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../rust/channels-rs/python"))
+    sys.path.insert(0, at)
+    try:
+        native = importlib.import_module("channels_rs")
+    except ImportError:
+        if mode == "new":
+            raise
+        return
+    finally:
+        sys.path.remove(at)
+    globals().update({name: getattr(native, name) for name in ["clean_language", "default_voice_for_language", "video_profile_from_settings", "normalize_channel_profile", "normalize_visual_guides", "tiktok_account", "youtube_description", "map_upload_post_status"]})
+
+
+_rust_anything_channels_rs()
+del _rust_anything_channels_rs
+# <<< rust-anything: channels-rs

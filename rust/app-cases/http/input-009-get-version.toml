@@ -1,0 +1,11 @@
+[request]
+method = "GET"
+path = "/VERSION"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-type = "application/octet-stream"

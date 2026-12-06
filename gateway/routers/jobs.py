@@ -347,30 +347,15 @@ async def create_thumbnail(job_id: str, input: m.ThumbnailInput | None = None) -
     input = input or m.ThumbnailInput()
     with m.database() as db:
         job = m.job_row_or_404(db, job_id)
-        if job["state"] not in m.METADATA_STATES:
-            raise HTTPException(status_code=409, detail="A thumbnail exige um vídeo concluído.")
-        target_ids = {row["channel_id"] for row in db.execute(
-            "SELECT channel_id FROM publications WHERE job_id=? AND platform='youtube' AND channel_id IS NOT NULL", (job_id,)
-        )}
-        channel_id = input.channel_id or next(iter(target_ids), None)
-        if channel_id and channel_id not in target_ids:
-            raise HTTPException(status_code=409, detail="Escolha um canal do YouTube associado a este vídeo.")
-        channel = m.channel_row_or_404(db, channel_id) if channel_id else None
-        metadata = db.execute("SELECT value_json FROM job_metadata WHERE job_id=?", (job_id,)).fetchone()
-    title = json.loads(metadata["value_json"]).get("title") if metadata else None
-    standing = str(channel["thumbnail_prompt"] or "") if channel else ""
-    visual_style = str(channel["visual_style"] or "") if channel else ""
-    user_idea = input.prompt.strip() or f"YouTube thumbnail about: {title or job['subject']}"
-    prompt = " ".join(part for part in (standing, f"Visual style: {visual_style}." if visual_style else "", user_idea, "bold clear composition, cinematic lighting, no text or letters") if part)
-    image = await m.generate_image(prompt, 1344, 768)
-    path = m.thumbnail_path(job_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f"{path.stem}.{uuid4().hex}.tmp")
+    if job["state"] not in m.METADATA_STATES:
+        raise HTTPException(status_code=409, detail="A thumbnail exige um vídeo concluído.")
+    m.set_thumbnail_state(job_id, "generating")
     try:
-        temporary.write_bytes(image)
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
+        await m.render_thumbnail(job_id, input.channel_id, input.prompt.strip())
+    except Exception as exc:
+        m.set_thumbnail_state(job_id, "failed", str(getattr(exc, "detail", exc))[:500])
+        raise
+    m.set_thumbnail_state(job_id, "done")
     with m.database() as db:
         return m.row_as_job(m.job_row_or_404(db, job_id), db)
 

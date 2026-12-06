@@ -1,0 +1,1 @@
+{"detail":[{"type":"uuid_parsing","loc":["path","conversation_id"],"msg":"Input should be a valid UUID, invalid character: found `👍` at 1","input":"👍🏽 thumbs","ctx":{"error":"invalid character: found `👍` at 1"}}]}

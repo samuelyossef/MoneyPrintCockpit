@@ -15,6 +15,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 
 from gateway import main as m
 
+background_tasks: set[asyncio.Task] = set()
+
 
 def row_as_job(row: sqlite3.Row, db: sqlite3.Connection | None = None) -> dict[str, Any]:
     result = {key: row[key] for key in row.keys() if key not in {"request_json", "turbo_payload_json"}}
@@ -106,6 +108,13 @@ async def reconcile_job(job_id: str) -> dict[str, Any]:
         result = m.row_as_job(current, db)
     if notification:
         m.notify(f"{notification[0]}:{job_id}", notification[0], notification[1], notification[2], job_id)
+    # Only the transition counts, so already-finished videos never get a retroactive thumbnail.
+    if state == "completed" and job["state"] not in m.METADATA_STATES:
+        _, _, image_key, image_model = m.function_config("image")
+        if image_key and image_model:
+            task = asyncio.create_task(m.auto_thumbnail(job_id))
+            background_tasks.add(task)  # the loop only holds weak references to tasks
+            task.add_done_callback(background_tasks.discard)
     return result
 
 

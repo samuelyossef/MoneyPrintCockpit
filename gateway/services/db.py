@@ -223,6 +223,10 @@ def _initialize_database_locked() -> None:
         if "generation_item_id" not in job_columns:
             db.execute("ALTER TABLE video_jobs ADD COLUMN generation_item_id TEXT")
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_video_jobs_generation_item ON video_jobs(generation_item_id) WHERE generation_item_id IS NOT NULL")
+        # thumbnail_state: '' (never tried) -> generating -> done | failed; the automatic attempt claims '' once.
+        for column, ddl in (("thumbnail_state", "TEXT NOT NULL DEFAULT ''"), ("thumbnail_error", "TEXT")):
+            if column not in job_columns:
+                db.execute(f"ALTER TABLE video_jobs ADD COLUMN {column} {ddl}")
         channel_columns = {column["name"] for column in db.execute("PRAGMA table_info(channels)")}
         if "system_prompt" not in channel_columns:
             db.execute("ALTER TABLE channels ADD COLUMN system_prompt TEXT NOT NULL DEFAULT ''")
