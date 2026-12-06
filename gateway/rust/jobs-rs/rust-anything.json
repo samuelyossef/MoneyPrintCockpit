@@ -1,0 +1,182 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "services/jobs.py",
+  "language": "python",
+  "kind": "pyo3",
+  "crate_name": "jobs-rs",
+  "exports": [
+    {
+      "name": "sse_message",
+      "file": "services/jobs.py",
+      "line": 55,
+      "params": [
+        {
+          "name": "event",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "data",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "build_turbo_payload",
+      "file": "services/jobs.py",
+      "line": 134,
+      "params": [
+        {
+          "name": "subject",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "script",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "settings",
+          "ts_type": "Record<string, unknown>",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Record<string, unknown>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "normalize_youtube_metadata",
+      "file": "services/jobs.py",
+      "line": 252,
+      "params": [
+        {
+          "name": "raw",
+          "ts_type": "Record<string, unknown>",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "tuple",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "row_as_job",
+      "file": "services/jobs.py",
+      "line": 17,
+      "reason": "reads the SQLite db (artifacts/publications/metadata/review) and thumbnail_path's file mtime"
+    },
+    {
+      "name": "stale_minutes_for",
+      "file": "services/jobs.py",
+      "line": 33,
+      "reason": "takes a sqlite3.Row, not a plain value"
+    },
+    {
+      "name": "interrupt_job",
+      "file": "services/jobs.py",
+      "line": 37,
+      "reason": "reads/writes the DB, calls turbo_request, sends a notification"
+    },
+    {
+      "name": "reconcile_job",
+      "file": "services/jobs.py",
+      "line": 60,
+      "reason": "reads/writes the DB, calls turbo_request/map_turbo_state, sends a notification"
+    },
+    {
+      "name": "reconcile_stale_jobs",
+      "file": "services/jobs.py",
+      "line": 108,
+      "reason": "reads the DB, calls reconcile_job/interrupt_job, reads the clock (datetime.now)"
+    },
+    {
+      "name": "normalize_retry_payload",
+      "file": "services/jobs.py",
+      "line": 153,
+      "reason": "takes a sqlite3.Row argument"
+    },
+    {
+      "name": "job_max_words",
+      "file": "services/jobs.py",
+      "line": 172,
+      "reason": "calls script_duration_budget which is a kept/ported cross-crate function; keep alongside its caller for now"
+    },
+    {
+      "name": "validate_publish_channels",
+      "file": "services/jobs.py",
+      "line": 183,
+      "reason": "takes a list of sqlite3.Row, not plain values"
+    },
+    {
+      "name": "artifact_or_404",
+      "file": "services/jobs.py",
+      "line": 194,
+      "reason": "reads the DB"
+    },
+    {
+      "name": "derived_video",
+      "file": "services/jobs.py",
+      "line": 202,
+      "reason": "reads the filesystem (is_file) and DATA_DIR"
+    },
+    {
+      "name": "review_copy_for_artifact",
+      "file": "services/jobs.py",
+      "line": 213,
+      "reason": "reads the DB and the filesystem"
+    },
+    {
+      "name": "local_video_response",
+      "file": "services/jobs.py",
+      "line": 236,
+      "reason": "returns a FastAPI FileResponse, not a plain value"
+    },
+    {
+      "name": "job_row_or_404",
+      "file": "services/jobs.py",
+      "line": 245,
+      "reason": "reads the DB"
+    },
+    {
+      "name": "store_metadata",
+      "file": "services/jobs.py",
+      "line": 292,
+      "reason": "reads/writes the DB"
+    },
+    {
+      "name": "require_quality_approval",
+      "file": "services/jobs.py",
+      "line": 307,
+      "reason": "takes a sqlite3.Connection/Row and reads the DB"
+    },
+    {
+      "name": "job_language",
+      "file": "services/jobs.py",
+      "line": 317,
+      "reason": "takes a sqlite3.Connection/Row and reads the DB"
+    }
+  ],
+  "end_state": "scaffold"
+}

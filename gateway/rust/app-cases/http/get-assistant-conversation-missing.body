@@ -1,0 +1,1 @@
+{"detail":[{"type":"uuid_parsing","loc":["path","conversation_id"],"msg":"Input should be a valid UUID, invalid character: found `o` at 2","input":"does-not-exist","ctx":{"error":"invalid character: found `o` at 2"}}]}

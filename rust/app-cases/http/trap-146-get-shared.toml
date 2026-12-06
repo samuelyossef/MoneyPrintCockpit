@@ -1,0 +1,10 @@
+[request]
+method = "GET"
+path = "/shared/../../%C4%B0stanbul/passwd"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=utf-8"

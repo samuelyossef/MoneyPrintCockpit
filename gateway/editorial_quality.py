@@ -40,3 +40,25 @@ def narration_diagnostics(script: str) -> dict:
         "repeated_sentences": duplicates[:5],
         "average_sentence_words": round(sum(counts) / max(1, len(counts)), 1),
     }
+# >>> rust-anything: editorial-quality-rs is on. `rust-anything disable ./rust/editorial-quality-rs` removes this block.
+def _rust_anything_editorial_quality_rs():
+    import importlib, os, sys
+    mode = os.environ.get("RUST_ANYTHING_MODE")
+    if mode == "old" or os.environ.get("RUST_ANYTHING_UNIT_EDITORIAL_QUALITY") == "original":
+        return
+    at = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "./rust/editorial-quality-rs/python"))
+    sys.path.insert(0, at)
+    try:
+        native = importlib.import_module("editorial_quality_rs")
+    except ImportError:
+        if mode == "new":
+            raise
+        return
+    finally:
+        sys.path.remove(at)
+    globals().update({name: getattr(native, name) for name in ["writing_brief", "narration_diagnostics"]})
+
+
+_rust_anything_editorial_quality_rs()
+del _rust_anything_editorial_quality_rs
+# <<< rust-anything: editorial-quality-rs

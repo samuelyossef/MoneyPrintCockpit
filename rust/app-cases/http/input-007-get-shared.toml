@@ -1,0 +1,11 @@
+[request]
+method = "GET"
+path = "/shared/cockpit.css"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-type = "text/css; charset=utf-8"
