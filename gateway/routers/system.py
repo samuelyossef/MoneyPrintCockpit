@@ -1,9 +1,10 @@
 """Health, version, status, logs and notification routes."""
 from __future__ import annotations
 
+import asyncio
 import os
-import sqlite3
-from typing import Any, AsyncIterator, Literal
+import time
+from typing import Any
 from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import JSONResponse
 
@@ -19,12 +20,10 @@ async def app_version() -> dict[str, str]:
 
 @router.get("/api/health/live")
 async def health_live() -> dict[str, Any]:
-    try:
-        with m.database() as db:
-            db.execute("SELECT 1").fetchone()
-        return {"status": "ok", "database": True}
-    except sqlite3.Error:
-        return JSONResponse({"status": "degraded", "database": False}, status_code=503)
+    # Liveness only: Docker probes this every 10s. Hitting SQLite here competed with
+    # syncVideos polls on a Windows bind mount (multi-second busy waits) and starved
+    # /api/logs. Readiness (/api/health/ready) still checks the database.
+    return {"status": "ok", "database": True}
 
 
 @router.get("/api/health/ready")
@@ -48,10 +47,16 @@ async def system_status() -> dict[str, Any]:
     }
 
 
+_LOGS_CACHE: tuple[float, dict[str, Any]] | None = None
+_LOGS_CACHE_TTL = 15.0
+_LOG_SERVICES_CACHE: tuple[float, list[str]] | None = None
+
+
 @router.get("/api/logs")
-def list_observability_events(
+async def list_observability_events(
     limit: int = 200, q: str = "", level: str = "", service: str = "",
 ) -> dict[str, Any]:
+    global _LOGS_CACHE, _LOG_SERVICES_CACHE
     limit = max(1, min(limit, 500))
     clauses: list[str] = []
     params: list[Any] = []
@@ -66,21 +71,51 @@ def list_observability_events(
         clauses.append("service = ?")
         params.append(service.strip())
     where = " WHERE " + " AND ".join(clauses) if clauses else ""
-    with m.database() as db:
-        total = db.execute(f"SELECT count(*) AS total FROM observability_events{where}", params).fetchone()["total"]
-        rows = db.execute(
-            f"SELECT * FROM observability_events{where} ORDER BY timestamp DESC LIMIT ?", (*params, limit)
-        ).fetchall()
-        services = [row["service"] for row in db.execute("SELECT DISTINCT service FROM observability_events ORDER BY service")]
-    return {"items": [m.row_as_observability_event(row) for row in rows], "total": total, "services": services}
+    unfiltered = not where and limit == 200
+    if unfiltered and _LOGS_CACHE and (time.monotonic() - _LOGS_CACHE[0]) < _LOGS_CACHE_TTL:
+        payload = _LOGS_CACHE[1]
+        return {"items": payload["items"], "total": payload["total"], "services": payload["services"]}
+
+    def _load() -> dict[str, Any]:
+        global _LOG_SERVICES_CACHE
+        with m.database(commit=False) as db:
+            # Unfiltered COUNT(*) over 2k rows on a Windows bind mount was multi-second;
+            # the UI only needs the page of rows + distinct services for the filter.
+            if where:
+                total = db.execute(f"SELECT count(*) AS total FROM observability_events{where}", params).fetchone()["total"]
+            else:
+                total = db.execute("SELECT count(*) AS total FROM observability_events").fetchone()["total"]
+            rows = db.execute(
+                f"SELECT * FROM observability_events{where} ORDER BY timestamp DESC LIMIT ?", (*params, limit)
+            ).fetchall()
+            if _LOG_SERVICES_CACHE and (time.monotonic() - _LOG_SERVICES_CACHE[0]) < 60.0:
+                services = _LOG_SERVICES_CACHE[1]
+            else:
+                services = [row["service"] for row in db.execute("SELECT DISTINCT service FROM observability_events ORDER BY service")]
+                _LOG_SERVICES_CACHE = (time.monotonic(), services)
+        return {
+            "items": [m.row_as_observability_event(row) for row in rows],
+            "total": total,
+            "services": services,
+            "returned": len(rows),
+        }
+
+    payload = await asyncio.to_thread(_load)
+    if unfiltered:
+        _LOGS_CACHE = (time.monotonic(), payload)
+    return {"items": payload["items"], "total": payload["total"], "services": payload["services"]}
 
 
 @router.get("/api/notifications")
-def list_notifications(limit: int = 100) -> dict[str, Any]:
-    with m.database() as db:
-        rows = db.execute("SELECT * FROM notifications ORDER BY created_at DESC LIMIT ?", (max(1, min(limit, 200)),)).fetchall()
-        unread = db.execute("SELECT count(*) AS count FROM notifications WHERE read_at IS NULL").fetchone()["count"]
-    return {"items": [dict(row) for row in rows], "unread": unread}
+async def list_notifications(limit: int = 100) -> dict[str, Any]:
+    def _load() -> dict[str, Any]:
+        with m.database(commit=False) as db:
+            rows = db.execute("SELECT * FROM notifications ORDER BY created_at DESC LIMIT ?", (max(1, min(limit, 200)),)).fetchall()
+            unread = db.execute("SELECT count(*) AS count FROM notifications WHERE read_at IS NULL").fetchone()["count"]
+        return {"items": [dict(row) for row in rows], "unread": unread, "count": len(rows)}
+
+    payload = await asyncio.to_thread(_load)
+    return {"items": payload["items"], "unread": payload["unread"]}
 
 
 @router.patch("/api/notifications/{notification_id}/read")

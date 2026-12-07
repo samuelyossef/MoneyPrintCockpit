@@ -5,7 +5,7 @@ services:
       dockerfile: gateway/Dockerfile
     environment:
       APP_DATA_DIR: /runtime
-      COCKPIT_SQLITE_JOURNAL_MODE: ${COCKPIT_SQLITE_JOURNAL_MODE:-DELETE}
+      COCKPIT_SQLITE_JOURNAL_MODE: ${COCKPIT_SQLITE_JOURNAL_MODE:-WAL}
       TURBO_BASE_URL: http://moneyprinterturbo:8080
       GROWTH_DATABASE_URL: postgresql://${GROWTH_POSTGRES_USER:-moneyprinter}:${GROWTH_POSTGRES_PASSWORD:-moneyprinter-local}@postgresql:5432/${GROWTH_POSTGRES_DB:-moneyprinter}
       TEMPORAL_ADDRESS: temporal:7233
@@ -23,6 +23,8 @@ services:
       QUEUE_STALE_MINUTES: ${QUEUE_STALE_MINUTES:-360}
     volumes:
       - ./runtime:/runtime
+      # SQLite on a Linux named volume — Windows bind mounts stall connects/SELECT under load.
+      - cockpit-sqlite:/runtime/sqlite
     secrets:
       - mpt_api_key
     ports:
@@ -35,7 +37,9 @@ services:
       rustfs:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/api/health/ready', timeout=5)"]
+      # Liveness only: /ready also pings Turbo, and a busy/restarting Turbo made the
+      # API look dead so workers depending on service_healthy could not start.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/api/health/live', timeout=5)"]
       interval: 10s
       timeout: 10s
       # Só sobe depois de moneyprinterturbo e postgresql saudáveis; a API em si
@@ -50,7 +54,7 @@ services:
     command: ["python", "-m", "gateway.operator_worker"]
     environment:
       APP_DATA_DIR: /runtime
-      COCKPIT_SQLITE_JOURNAL_MODE: ${COCKPIT_SQLITE_JOURNAL_MODE:-DELETE}
+      COCKPIT_SQLITE_JOURNAL_MODE: ${COCKPIT_SQLITE_JOURNAL_MODE:-WAL}
       TURBO_BASE_URL: http://moneyprinterturbo:8080
       MPT_API_KEY_FILE: /run/secrets/mpt_api_key
       SHORT_STALE_MINUTES: ${SHORT_STALE_MINUTES:-45}
@@ -58,6 +62,7 @@ services:
       QUEUE_STALE_MINUTES: ${QUEUE_STALE_MINUTES:-360}
     volumes:
       - ./runtime:/runtime
+      - cockpit-sqlite:/runtime/sqlite
     secrets:
       - mpt_api_key
     depends_on:
@@ -74,11 +79,12 @@ services:
     command: ["python", "-m", "gateway.generation_worker"]
     environment:
       APP_DATA_DIR: /runtime
-      COCKPIT_SQLITE_JOURNAL_MODE: ${COCKPIT_SQLITE_JOURNAL_MODE:-DELETE}
+      COCKPIT_SQLITE_JOURNAL_MODE: ${COCKPIT_SQLITE_JOURNAL_MODE:-WAL}
       TURBO_BASE_URL: http://moneyprinterturbo:8080
       MPT_API_KEY_FILE: /run/secrets/mpt_api_key
     volumes:
       - ./runtime:/runtime
+      - cockpit-sqlite:/runtime/sqlite
     secrets:
       - mpt_api_key
     depends_on:
@@ -218,3 +224,4 @@ volumes:
   redis-data:
   growth-postgres-data:
   growth-object-storage:
+  cockpit-sqlite:

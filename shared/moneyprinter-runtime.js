@@ -404,10 +404,15 @@
   }
 
   function bindJobsWorkers(body, notify) {
-    if (!body.querySelector("#jobsWorkersBody")) return;
+    const jobsBody = body.querySelector("#jobsWorkersBody");
+    if (!jobsBody) return;
     lastNotify = notify;
     renderPendingJobs();
-    syncVideos(); // a job may have started/finished elsewhere since the last sync
+    // Sistema mounts every pane in the DOM; only refresh jobs when that pane is visible
+    // (tab switch also calls syncVideos explicitly). Avoid hammering SQLite on every
+    // Notificações/Logs/Visão renderView.
+    const pane = jobsBody.closest("[data-sistema-pane]");
+    if (!pane || !pane.hidden) syncVideos();
   }
 
   /* Replaces the Dashboard/History mock catalog (window.CK.VIDEOS) with real
@@ -415,8 +420,14 @@
      shape the existing render code already expects (plus a 5th job-id field so
      the grid's delete action can call the real API). Also fills window.CK.PENDING_JOBS
      (queued/running/failed/interrupted) so the Gerador screen can offer retry. */
+  let syncVideosInFlight = null;
   async function syncVideos() {
     if (!window.CK || !window.CK.VIDEOS) return;
+    // Coalesce overlapping polls (Criar 6s + syncTimer 15s + bind hooks) so the
+    // Gateway is not flooded with parallel /projects/*/jobs reconciles.
+    if (syncVideosInFlight) return syncVideosInFlight;
+    // Assign the promise synchronously before any await so overlapping callers share it.
+    syncVideosInFlight = (async () => {
     try {
       const projects = await request("/projects");
       const completed = [], pending = [];
@@ -438,7 +449,10 @@
       // background (15s baseline, 6s while Criar is open, after every job action) regardless of
       // screen, so skip this extra per-item-costly request unless a screen that reads
       // PENDING_JOBS for these pre-render items is actually on screen.
-      const showsPendingBatchItems = document.querySelector("#criarInspectorBody, #bibliotecaRoot, #jobsWorkersBody");
+      // Only visible hosts — Sistema renders all panes in the DOM (hidden), so a bare
+      // #jobsWorkersBody query would fetch generation-batches on every poll forever.
+      const showsPendingBatchItems = [...document.querySelectorAll("#criarInspectorBody, #bibliotecaRoot, #jobsWorkersBody")]
+        .some(el => el.offsetParent !== null || (el.closest("[data-sistema-pane]") && !el.closest("[data-sistema-pane]").hidden));
       try {
         const batches = showsPendingBatchItems ? await request("/generation-batches?limit=20") : [];
         for (const batch of batches) {
@@ -487,6 +501,9 @@
         syncTimer = setTimeout(syncVideos, 15000);
       }
     } catch (_) { /* Gateway/Turbo offline: keep last known videos on screen. */ }
+    finally { syncVideosInFlight = null; }
+    })();
+    return syncVideosInFlight;
   }
   let syncTimer = null;
   syncVideos();
@@ -651,7 +668,12 @@
           const regionLabel = result.region === "global" ? " (plataforma Global)" : result.region === "china" ? " (plataforma China)" : "";
           if (status) status.textContent = result.valid === true ? `✓ Chave válida${regionLabel}` : result.valid === false ? `✗ ${result.detail || "Chave inválida"}` : (result.detail || "");
           if (status) status.style.color = result.valid === true ? "var(--ok)" : result.valid === false ? "var(--err)" : "var(--muted)";
-        } catch (error) { if (status) { status.textContent = "Não foi possível verificar agora."; status.style.color = "var(--muted)"; } }
+        } catch (error) {
+          if (status) {
+            status.textContent = error && error.message ? error.message : "Não foi possível verificar agora.";
+            status.style.color = "var(--muted)";
+          }
+        }
       });
     });
   }
@@ -1737,9 +1759,15 @@
   }
 
   /* ── Logs e traces: eventos reais persistidos pelo Gateway. ── */
+  let refreshLogs = async () => {};
   function bindLogs(body, notify, onOpen) {
     const logBody = body.querySelector("#logBody");
-    if (!logBody || logBody.dataset.bound) return;
+    if (!logBody) return;
+    const logsVisible = () => {
+      const pane = logBody.closest("[data-sistema-pane]");
+      return !pane || !pane.hidden;
+    };
+    if (logBody.dataset.bound) { if (logsVisible()) refreshLogs(); return; }
     logBody.dataset.bound = "true";
     const search = body.querySelector("#lSearch"), level = body.querySelector("#lLevel"), service = body.querySelector("#lSvc");
     const count = body.querySelector("#lCount"), refresh = body.querySelector("#lRefresh");
@@ -1789,13 +1817,15 @@
         notify(error.message);
       } finally { refresh.disabled = false; refresh.textContent = "Atualizar"; }
     };
+    refreshLogs = load;
     [search, level, service].forEach(element => element.addEventListener("input", apply));
     refresh.addEventListener("click", load);
     logBody.addEventListener("click", event => {
       const row = event.target.closest("[data-log]");
       if (row && visible[+row.dataset.log] && onOpen) onOpen(visible[+row.dataset.log]);
     });
-    load();
+    // Defer the first /api/logs fetch until the Logs pane is actually shown.
+    if (logsVisible()) load();
   }
 
 
@@ -2106,5 +2136,5 @@
   }
   window.CK.__openJob = jobId => openJob(jobId).catch(error => { if (lastNotify) lastNotify(error.message); });
   window.MoneyPrinterRuntime = { request, establishRuntime, syncNotifications, syncVideos, bindGenerator, deleteJob, retryJob, stopJob, stopBatchItem, deleteBatchItem, pendingJobActions, openGeneration, bindConfigSettings, bindYoutubeLibraryPublish, connectChannel, channelAction, saveChannel, selectCreateChannel, bindAgents, bindAssistantChat,
-    chatHistory, currentChatId: () => assistantChat.id, syncChatHistory, openConversation, renameConversation, archiveConversation, deleteConversation, toggleArchivedChats, bindGrowth, bindAnalytics, bindJobsWorkers, bindLogs, criarStageInfo, fetchProviders };
+    chatHistory, currentChatId: () => assistantChat.id, syncChatHistory, openConversation, renameConversation, archiveConversation, deleteConversation, toggleArchivedChats, bindGrowth, bindAnalytics, bindJobsWorkers, bindLogs, refreshLogs: () => refreshLogs(), criarStageInfo, fetchProviders };
 }());

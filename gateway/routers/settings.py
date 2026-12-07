@@ -133,8 +133,16 @@ async def validate_provider_key(input: m.ProviderValidation) -> dict[str, Any]:
     Upload-Post has no publicly documented lightweight auth-check endpoint, so it's
     accepted without verification rather than guessing at one and risking a false
     rejection of a good key (or false acceptance of a bad one)."""
+    # NVIDIA's default text model (Kimi K3) often needs far longer than other
+    # providers to answer even a 1-token probe; reuse the probe ceiling already
+    # used by /nvidia/test so a slow-but-valid key is not reported as unreachable.
+    client_timeout = (
+        httpx.Timeout(30, read=m.NVIDIA_PROBE_TIMEOUT_SECONDS)
+        if input.provider == "nvidia"
+        else httpx.Timeout(10)
+    )
     try:
-        async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(10)) as client:
+        async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=client_timeout) as client:
             if input.provider == "moonshot":
                 region = await m.detect_moonshot_region(client, input.api_key)
                 detail = None if region else "Chave rejeitada pelo Moonshot/Kimi (testei as plataformas China e Global)."
@@ -142,10 +150,28 @@ async def validate_provider_key(input: m.ProviderValidation) -> dict[str, Any]:
             if input.provider == "nvidia":
                 # /v1/models on the NIM gateway answers without checking the key at all, so a
                 # cheap real completion is the only reliable way to tell a bad key from a good one.
-                response = await client.post(
-                    f"{m.NVIDIA_BASE_URL}/chat/completions", headers={"Authorization": f"Bearer {input.api_key}"},
-                    json={"model": m.NVIDIA_DEFAULT_TEXT_MODEL, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 1},
-                )
+                try:
+                    response = await asyncio.wait_for(
+                        client.post(
+                            f"{m.NVIDIA_BASE_URL}/chat/completions",
+                            headers={"Authorization": f"Bearer {input.api_key}"},
+                            json={
+                                "model": m.NVIDIA_DEFAULT_TEXT_MODEL,
+                                "messages": [{"role": "user", "content": "Responda somente: OK."}],
+                                "max_tokens": 16,
+                                "stream": False,
+                            },
+                        ),
+                        timeout=m.NVIDIA_PROBE_TIMEOUT_SECONDS,
+                    )
+                except (asyncio.TimeoutError, httpx.TimeoutException):
+                    return {
+                        "valid": None,
+                        "detail": (
+                            f"A NVIDIA não concluiu a verificação em {m.NVIDIA_PROBE_TIMEOUT_SECONDS} segundos. "
+                            "Tente novamente."
+                        ),
+                    }
                 if response.status_code == 200:
                     return {"valid": True, "detail": None}
                 if response.status_code in {401, 403}:

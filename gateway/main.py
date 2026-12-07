@@ -43,7 +43,10 @@ try:
     APP_VERSION = APP_VERSION_FILE.read_text(encoding="utf-8").strip()
 except OSError:
     APP_VERSION = "0.0.0+unknown"
-DATABASE = DATA_DIR / "cockpit.sqlite3"
+# Prefer COCKPIT_DATABASE_PATH. Default lives under DATA_DIR/sqlite so Compose can
+# bind-mount ./runtime for assets while putting SQLite on a Linux named volume —
+# Windows bind mounts made connect/SELECT wait multi-seconds under poll load.
+DATABASE = Path(os.getenv("COCKPIT_DATABASE_PATH") or (DATA_DIR / "sqlite" / "cockpit.sqlite3"))
 TURBO_BASE_URL = os.getenv("TURBO_BASE_URL", "http://127.0.0.1:8080").rstrip("/")
 KEY_FILE = os.getenv("MPT_API_KEY_FILE", "")
 # httpx reloads the certifi bundle for every new client (2-10 s on Windows, blocking the event
@@ -141,12 +144,19 @@ app.include_router(growth_router)
 
 
 async def health_status() -> dict[str, Any]:
+    # Keep this under the Docker healthcheck timeout (10s). turbo_request uses a 90s
+    # read budget meant for renders; under load that stalls /api/health/ready and
+    # marks the API unhealthy while Turbo is still up.
     database_ok = DATABASE.exists()
     turbo_ok = False
     try:
-        response = await turbo_request("GET", "/ping", retries=0)
-        turbo_ok = response.status_code == 200
-    except HTTPException:
+        async with httpx.AsyncClient(verify=SSL_CONTEXT, timeout=httpx.Timeout(2.0)) as client:
+            response = await asyncio.wait_for(
+                client.get(f"{TURBO_BASE_URL}/ping", headers=turbo_headers()),
+                timeout=3.0,
+            )
+            turbo_ok = response.status_code == 200
+    except (httpx.HTTPError, asyncio.TimeoutError):
         pass
     return {"status": "ok" if database_ok and turbo_ok else "degraded", "database": database_ok, "turbo": turbo_ok, "version": APP_VERSION}
 
@@ -456,6 +466,34 @@ def is_local_host(netloc: str) -> bool:
     return bool(hostname) and hostname.lower() in LOCAL_HOSTS
 
 
+# High-frequency GETs must not write observability rows: Docker probes, syncVideos
+# job polls, and notification sync were flooding SQLite writers (even via to_thread)
+# so SELECT 1 on /api/health/live waited multi-seconds on busy_timeout.
+_OBSERVABILITY_SKIP_PATHS = frozenset({
+    "/api/logs",
+    "/api/health",
+    "/api/health/live",
+    "/api/health/ready",
+    "/api/version",
+    "/api/projects",
+    "/api/notifications",
+    "/api/channels",
+    "/api/generation-batches",
+    "/api/status",
+})
+
+
+def _should_record_observability(path: str, method: str) -> bool:
+    if path in _OBSERVABILITY_SKIP_PATHS or path == "/api/logs":
+        return False
+    # /api/projects/{id}/jobs polled every few seconds by syncVideos
+    if method == "GET" and path.startswith("/api/projects/") and path.endswith("/jobs"):
+        return False
+    if method == "GET" and path.startswith("/api/generation-batches"):
+        return False
+    return path.startswith("/api/")
+
+
 @app.middleware("http")
 async def no_cache_for_static_app(request: Request, call_next):
     """Without this, Chrome heuristically caches the HTML document itself (no Cache-Control
@@ -482,11 +520,12 @@ async def no_cache_for_static_app(request: Request, call_next):
         response = await call_next(request)
     except Exception as exc:
         duration_ms = round((time.perf_counter() - started) * 1000, 1)
-        if request.url.path.startswith("/api/") and request.url.path != "/api/logs":
+        if _should_record_observability(request.url.path, request.method):
             try:
-                record_observability_event(
+                await asyncio.to_thread(
+                    record_observability_event,
                     trace_id=trace_id, method=request.method, path=request.url.path,
-                    status_code=500, duration_ms=duration_ms, spans=trace["spans"],
+                    status_code=500, duration_ms=duration_ms, spans=list(trace["spans"]),
                     error=f"{request.method} {request.url.path} falhou: {type(exc).__name__}",
                 )
             except Exception:
@@ -500,11 +539,14 @@ async def no_cache_for_static_app(request: Request, call_next):
     response.headers["Referrer-Policy"] = "same-origin"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = "default-src 'self'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'"
-    if request.url.path.startswith("/api/") and request.url.path != "/api/logs":
+    # Sync SQLite INSERT(+occasional trim) must not run on the event loop: under
+    # syncVideos + Docker health polls it starved /api/logs and inflated live checks.
+    if _should_record_observability(request.url.path, request.method):
         try:
-            record_observability_event(
+            await asyncio.to_thread(
+                record_observability_event,
                 trace_id=trace_id, method=request.method, path=request.url.path,
-                status_code=response.status_code, duration_ms=duration_ms, spans=trace["spans"],
+                status_code=response.status_code, duration_ms=duration_ms, spans=list(trace["spans"]),
             )
         except Exception:
             logging.getLogger("cockpit.observability").exception("Falha ao registrar evento")
@@ -608,6 +650,7 @@ from gateway.services.turbo import (  # noqa: F401
 )
 from gateway.services.jobs import (  # noqa: F401
     row_as_job,
+    rows_as_jobs,
     stale_minutes_for,
     interrupt_job,
     sse_message,
@@ -655,6 +698,7 @@ from gateway.services.settings import (  # noqa: F401
     moonshot_config,
     llm_config,
     text_provider_status,
+    text_provider_failover_chain,
     app_status_summary,
     PROVIDER_NAMES,
     llm_task,
