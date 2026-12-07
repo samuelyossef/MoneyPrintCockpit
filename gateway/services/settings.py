@@ -439,15 +439,20 @@ async def llm_chat(
     max_tokens: int | None = None,
     fast_script: bool = False,
 ) -> str:
-    primary = m.llm_config()[0]
+    primary_cfg = m.llm_config()
+    primary = primary_cfg[0]
     chain = text_provider_failover_chain(primary)
-    if not _text_provider_config(primary)[2] and not any(_text_provider_config(provider)[2] for provider in chain):
+    # Prefer llm_config() for the primary row so patches/tests (and the chosen keyed
+    # provider from text_provider_status) stay authoritative over a fresh settings read.
+    configs = {provider: _text_provider_config(provider) for provider in chain}
+    configs[primary] = primary_cfg
+    if not any(cfg[2] for cfg in configs.values()):
         label = {"moonshot": "Moonshot/Kimi", "nvidia": "NVIDIA", "openrouter": "OpenRouter"}[primary]
         raise HTTPException(status_code=409, detail=f"Configure a chave {label} em Configurações.")
     rate_limited: list[str] = []
     last_error: HTTPException | None = None
     for index, provider_id in enumerate(chain):
-        provider, base_url, key, model = _text_provider_config(provider_id)
+        provider, base_url, key, model = configs[provider_id]
         label = {"moonshot": "Moonshot/Kimi", "nvidia": "NVIDIA", "openrouter": "OpenRouter"}[provider]
         if not key:
             continue
