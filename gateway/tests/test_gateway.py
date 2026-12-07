@@ -614,6 +614,15 @@ class GatewayContractTests(unittest.TestCase):
             result = asyncio.run(self.main.validate_provider_key(self.main.ProviderValidation(provider="nvidia", api_key="bad-key")))
         self.assertFalse(result["valid"])
 
+    def test_validate_nvidia_key_uses_probe_timeout_instead_of_blaming_the_key(self):
+        import httpx
+        from unittest.mock import AsyncMock, patch
+        with patch("httpx.AsyncClient.post", new=AsyncMock(side_effect=httpx.ReadTimeout("timed out"))):
+            result = asyncio.run(self.main.validate_provider_key(self.main.ProviderValidation(provider="nvidia", api_key="slow-key")))
+        self.assertIsNone(result["valid"])
+        self.assertIn(str(self.main.NVIDIA_PROBE_TIMEOUT_SECONDS), result["detail"])
+        self.assertNotIn("rejeitada", result["detail"])
+
     def test_validate_nvidia_key_does_not_blame_key_for_retired_model(self):
         from unittest.mock import AsyncMock, patch
         for status, expected in ((200, True), (403, False), (410, None), (404, None), (500, None)):

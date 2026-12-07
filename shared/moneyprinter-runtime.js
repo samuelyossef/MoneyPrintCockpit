@@ -651,7 +651,12 @@
           const regionLabel = result.region === "global" ? " (plataforma Global)" : result.region === "china" ? " (plataforma China)" : "";
           if (status) status.textContent = result.valid === true ? `✓ Chave válida${regionLabel}` : result.valid === false ? `✗ ${result.detail || "Chave inválida"}` : (result.detail || "");
           if (status) status.style.color = result.valid === true ? "var(--ok)" : result.valid === false ? "var(--err)" : "var(--muted)";
-        } catch (error) { if (status) { status.textContent = "Não foi possível verificar agora."; status.style.color = "var(--muted)"; } }
+        } catch (error) {
+          if (status) {
+            status.textContent = error && error.message ? error.message : "Não foi possível verificar agora.";
+            status.style.color = "var(--muted)";
+          }
+        }
       });
     });
   }
