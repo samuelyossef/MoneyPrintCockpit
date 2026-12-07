@@ -18,7 +18,15 @@ class GatewayContractTests(unittest.TestCase):
         self.main.RETRY_BASE_SECONDS = 0
         self.main.initialize_database()
 
+        async def identity_proofread(script, _language):
+            return {"script": script, "changed": False, "corrections": []}
+
+        # create_job always proofreads before Turbo; keep contract tests offline by default.
+        self._proofread_patch = patch("gateway.visual_specialists.proofread_script", new=identity_proofread)
+        self._proofread_patch.start()
+
     def tearDown(self):
+        self._proofread_patch.stop()
         self.temporary.cleanup()
 
     def test_default_settings_disable_bgm_and_use_edge(self):
@@ -196,6 +204,31 @@ class GatewayContractTests(unittest.TestCase):
         self._write_config('cockpit_llm_provider = "moonshot"\nmoonshot_api_key = ""\n')
         self.assertEqual(self.main.text_provider_status(), ("moonshot", "moonshot"))
         self.assertEqual(self.main.llm_config()[2], "")  # nothing to fall back to: llm_chat keeps its 409
+
+    def test_llm_chat_falls_back_to_moonshot_after_openrouter_429(self):
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        self._write_config(
+            'cockpit_llm_provider = "openrouter"\n'
+            'openrouter_api_key = "sk-or-secret"\nopenrouter_text_model = "acme/free:free"\n'
+            'moonshot_api_key = "sk-ms-secret"\nmoonshot_base_url = "https://api.moonshot.ai/v1"\n'
+        )
+        self.assertEqual(self.main.text_provider_failover_chain("openrouter")[:2], ["openrouter", "moonshot"])
+        limited = type("R", (), {"status_code": 429, "json": lambda self: {}})()
+        ok = type("R", (), {
+            "status_code": 200,
+            "json": lambda self: {"choices": [{"message": {"content": "ok moonshot"}, "finish_reason": "stop"}]},
+        })()
+        mock_client = MagicMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+        mock_client.request = AsyncMock(side_effect=[limited, ok])
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            content = asyncio.run(self.main.llm_chat("oi", json_mode=False, max_tokens=16))
+        self.assertEqual(content, "ok moonshot")
+        self.assertEqual(mock_client.request.call_count, 2)
+        self.assertIn("openrouter.ai", mock_client.request.call_args_list[0].args[1])
+        self.assertIn("moonshot.ai", mock_client.request.call_args_list[1].args[1])
 
     def test_chat_makes_a_video_without_channels_in_the_library(self):
         reply = self._chat_no_channels({"action": "create_video", "args": {"format": "short", "subject": "Café", "source": "stock", "seconds": 60}})
@@ -523,6 +556,36 @@ class GatewayContractTests(unittest.TestCase):
         config.write_text('# nvidia_api_key = "old"\nmoonshot_api_key=""\nupload_post_api_key = "up-key"\n', encoding="utf-8")
         readiness = self.main.provider_readiness()
         self.assertEqual((readiness["nvidia"], readiness["moonshot"], readiness["upload_post"]), (False, False, True))
+
+    def test_health_status_uses_a_short_turbo_ping_timeout(self):
+        import httpx
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        # Readiness must not inherit turbo_request's 90s render timeout, or Docker's
+        # 10s healthcheck marks the API unhealthy while Turbo is busy rendering.
+        response = MagicMock(status_code=200)
+        get = AsyncMock(return_value=response)
+        client = MagicMock()
+        client.get = get
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=None)
+        with patch("httpx.AsyncClient", return_value=client) as async_client:
+            state = asyncio.run(self.main.health_status())
+        self.assertEqual(state["status"], "ok")
+        self.assertTrue(state["turbo"])
+        timeout = async_client.call_args.kwargs["timeout"]
+        self.assertIsInstance(timeout, httpx.Timeout)
+        self.assertEqual(timeout.read, 3.0)
+        self.assertLessEqual(timeout.read, 10.0)
+
+    def test_reconcile_skips_turbo_for_terminal_jobs(self):
+        from unittest.mock import AsyncMock, patch
+
+        self._completed_job()
+        with patch.object(self.main, "turbo_request", new=AsyncMock()) as turbo:
+            job = asyncio.run(self.main.reconcile_job("job-1"))
+        self.assertEqual(job["state"], "completed")
+        turbo.assert_not_called()
 
     def test_visual_review_with_openrouter_vision_needs_no_nvidia_key(self):
         from fastapi import HTTPException
@@ -2046,6 +2109,36 @@ class GatewayContractTests(unittest.TestCase):
         self.assertLessEqual(len(long["script"].split()), 2 * self.main.WORDS_PER_MINUTE)
         self.assertEqual(sent["video"]["video_script"], long["script"])
         self.assertNotIn("target_minutes", sent["video"])  # Cockpit-only setting, never sent to Turbo
+
+    def test_create_job_proofreads_script_before_turbo(self):
+        from unittest.mock import patch
+        self._completed_job()
+        self._connected(("yt", "youtube"))
+        sent = {}
+
+        async def fake_turbo(method, path, **kwargs):
+            if path == "/api/v1/videos":
+                sent["video"] = kwargs["json"]
+                return type("Response", (), {"json": lambda self: {"data": {"task_id": "proof-job"}}})()
+            return type("Response", (), {"json": lambda self: {"data": {"video_script": ""}}})()
+
+        async def fake_proofread(script, language):
+            sent["proofread"] = (script, language)
+            return {"script": "Texto corrigido para narração.", "changed": True, "corrections": ["acento"]}
+
+        self._proofread_patch.stop()
+        try:
+            with patch.object(self.main, "turbo_request", new=fake_turbo), \
+                    patch("gateway.visual_specialists.proofread_script", new=fake_proofread):
+                job = asyncio.run(self.main.create_job("p1", self.main.JobCreate(
+                    subject="tema", script="Texto errado pra narração.", format="short",
+                    channel_ids=["yt"], settings={"video_concat_mode": "random", "video_terms": "plant"},
+                )))
+        finally:
+            self._proofread_patch.start()
+        self.assertEqual(sent["proofread"][1], "pt-BR")
+        self.assertEqual(job["script"], "Texto corrigido para narração.")
+        self.assertEqual(sent["video"]["video_script"], "Texto corrigido para narração.")
 
     def test_long_script_never_exceeds_the_chosen_minutes(self):
         from unittest.mock import patch

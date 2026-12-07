@@ -35,7 +35,9 @@ services:
       rustfs:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/api/health/ready', timeout=5)"]
+      # Liveness only: /ready also pings Turbo, and a busy/restarting Turbo made the
+      # API look dead so workers depending on service_healthy could not start.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/api/health/live', timeout=5)"]
       interval: 10s
       timeout: 10s
       # Só sobe depois de moneyprinterturbo e postgresql saudáveis; a API em si

@@ -68,8 +68,11 @@ async def reconcile_job(job_id: str) -> dict[str, Any]:
         job = db.execute("SELECT * FROM video_jobs WHERE id = ?", (job_id,)).fetchone()
     if not job:
         return {}
-    # "approved" is a Cockpit-only state; re-reading Turbo would downgrade it to "completed".
-    if not job["turbo_task_id"] or job["state"] in {"deleted", "interrupted", "approved"}:
+    # Terminal Cockpit states must not re-hit Turbo: list/SSE polls would serialize a
+    # 90s turbo_request per job and stall /api/health/ready while Turbo is rendering
+    # (or 404-spamming deleted storage). "approved" is Cockpit-only and would also
+    # downgrade to "completed" if re-read.
+    if not job["turbo_task_id"] or job["state"] in {"deleted", "interrupted", "approved", "completed", "failed"}:
         with m.database() as db:
             return m.row_as_job(job, db)
     response = await m.turbo_request("GET", f"/api/v1/tasks/{job['turbo_task_id']}")

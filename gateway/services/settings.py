@@ -371,6 +371,20 @@ def text_provider_status() -> tuple[str, str]:
     return chosen, chosen
 
 
+def text_provider_failover_chain(primary: str) -> list[str]:
+    """Primary first, then other text providers that already have a key (429 / outage escape hatch)."""
+    order = [primary, "moonshot", "nvidia", "openrouter"]
+    seen: set[str] = set()
+    chain: list[str] = []
+    for provider in order:
+        if provider in seen:
+            continue
+        seen.add(provider)
+        if _text_provider_config(provider)[2]:
+            chain.append(provider)
+    return chain or [primary]
+
+
 PROVIDER_NAMES = {"moonshot": "Kimi (Moonshot)", "nvidia": "NVIDIA", "openrouter": "OpenRouter"}
 
 
@@ -425,65 +439,104 @@ async def llm_chat(
     max_tokens: int | None = None,
     fast_script: bool = False,
 ) -> str:
-    provider, base_url, key, model = m.llm_config()
-    label = {"moonshot": "Moonshot/Kimi", "nvidia": "NVIDIA", "openrouter": "OpenRouter"}[provider]
-    if not key:
+    primary = m.llm_config()[0]
+    chain = text_provider_failover_chain(primary)
+    if not _text_provider_config(primary)[2] and not any(_text_provider_config(provider)[2] for provider in chain):
+        label = {"moonshot": "Moonshot/Kimi", "nvidia": "NVIDIA", "openrouter": "OpenRouter"}[primary]
         raise HTTPException(status_code=409, detail=f"Configure a chave {label} em Configurações.")
-    body: dict[str, Any] = {"model": model, "messages": [{"role": "user", "content": prompt}]}
-    # response_format support varies across NIM models; the prompts already ask for plain JSON
-    # and parse_json_object() tolerates prose or a code fence around it.
-    if json_mode and provider == "moonshot":
-        body["response_format"] = {"type": "json_object"}
-    if provider == "nvidia":
-        body = m.nvidia_chat_body(model, prompt, task or m.llm_task(prompt, json_mode), max_tokens=max_tokens, fast_script=fast_script)
-    elif max_tokens is not None:
-        body["max_tokens"] = max_tokens
-    if provider == "openrouter":
-        # Reasoning tokens count against max_tokens, so auto-routed reasoning models could spend
-        # the whole answer budget thinking. Keep thinking short and leave it headroom; only used tokens are billed.
-        body["reasoning"] = {"effort": "low"}
-        if max_tokens is not None:
-            body["max_tokens"] = max_tokens + OPENROUTER_REASONING_HEADROOM
-    read_timeout = m.NVIDIA_GENERATION_READ_TIMEOUT_SECONDS if provider == "nvidia" else 180
-    try:
-        async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(30, read=read_timeout)) as client:
-            response = await m.send_with_retry(client, "POST", f"{base_url}/chat/completions", headers={"Authorization": f"Bearer {key}"}, json=body)
-            if provider == "openrouter" and "max_tokens" in body and _thought_without_answer(response):
-                # Routed models differ in how much they think; one retry with a much larger budget.
-                body["max_tokens"] += OPENROUTER_REASONING_HEADROOM * 3
-                response = await m.send_with_retry(client, "POST", f"{base_url}/chat/completions", headers={"Authorization": f"Bearer {key}"}, json=body)
-    except httpx.ReadTimeout as exc:
+    rate_limited: list[str] = []
+    last_error: HTTPException | None = None
+    for index, provider_id in enumerate(chain):
+        provider, base_url, key, model = _text_provider_config(provider_id)
+        label = {"moonshot": "Moonshot/Kimi", "nvidia": "NVIDIA", "openrouter": "OpenRouter"}[provider]
+        if not key:
+            continue
+        body: dict[str, Any] = {"model": model, "messages": [{"role": "user", "content": prompt}]}
+        # response_format support varies across NIM models; the prompts already ask for plain JSON
+        # and parse_json_object() tolerates prose or a code fence around it.
+        if json_mode and provider == "moonshot":
+            body["response_format"] = {"type": "json_object"}
         if provider == "nvidia":
+            body = m.nvidia_chat_body(model, prompt, task or m.llm_task(prompt, json_mode), max_tokens=max_tokens, fast_script=fast_script)
+        elif max_tokens is not None:
+            body["max_tokens"] = max_tokens
+        if provider == "openrouter":
+            # Reasoning tokens count against max_tokens, so auto-routed reasoning models could spend
+            # the whole answer budget thinking. Keep thinking short and leave it headroom; only used tokens are billed.
+            body["reasoning"] = {"effort": "low"}
+            if max_tokens is not None:
+                body["max_tokens"] = max_tokens + OPENROUTER_REASONING_HEADROOM
+        read_timeout = m.NVIDIA_GENERATION_READ_TIMEOUT_SECONDS if provider == "nvidia" else 180
+        # When another keyed provider can take over, do not burn send_with_retry's 429
+        # loops on the same free OpenRouter model — fail over instead.
+        provider_retries = 0 if index + 1 < len(chain) else 2
+        try:
+            async with httpx.AsyncClient(verify=m.SSL_CONTEXT, timeout=httpx.Timeout(30, read=read_timeout)) as client:
+                response = await m.send_with_retry(
+                    client, "POST", f"{base_url}/chat/completions", retries=provider_retries,
+                    headers={"Authorization": f"Bearer {key}"}, json=body,
+                )
+                if provider == "openrouter" and "max_tokens" in body and _thought_without_answer(response):
+                    # Routed models differ in how much they think; one retry with a much larger budget.
+                    body["max_tokens"] += OPENROUTER_REASONING_HEADROOM * 3
+                    response = await m.send_with_retry(
+                        client, "POST", f"{base_url}/chat/completions", retries=provider_retries,
+                        headers={"Authorization": f"Bearer {key}"}, json=body,
+                    )
+        except httpx.ReadTimeout as exc:
+            if provider == "nvidia":
+                last_error = HTTPException(
+                    status_code=504,
+                    detail=(
+                        "A NVIDIA não concluiu esta etapa do roteiro em 5 minutos. "
+                        "A conexão básica está disponível; tente novamente ou escolha "
+                        "GLM 5.3 Flash em Configurações para roteiros mais rápidos."
+                    ),
+                )
+                last_error.__cause__ = exc
+                if index + 1 < len(chain):
+                    continue
+                raise last_error from exc
+            raise HTTPException(status_code=504, detail=f"{label} demorou demais para responder.") from exc
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=503, detail=f"{label} indisponível: {exc}") from exc
+        if response.status_code == 429:
+            rate_limited.append(label)
+            last_error = HTTPException(status_code=502, detail=f"{label} respondeu com erro 429.")
+            # Free OpenRouter models hit shared rate limits; try Moonshot/NVIDIA next when keyed.
+            continue
+        if response.status_code >= 400:
+            raise HTTPException(status_code=502, detail=f"{label} respondeu com erro {response.status_code}.")
+        try:
+            choice = response.json()["choices"][0]
+            message = choice["message"]
+            # NVIDIA reasoning models may send their private chain-of-thought in a
+            # separate field.  The Cockpit keeps only the final content for scripts
+            # and metadata; reasoning is intentionally neither persisted nor shown.
+            content = message.get("content")
+        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            raise HTTPException(status_code=502, detail=f"O {label} devolveu uma resposta inesperada") from exc
+        if not content and choice.get("finish_reason") == "length":
+            # A reasoning model spent the whole budget thinking; retrying with the same model rarely helps.
             raise HTTPException(
-                status_code=504,
-                detail=(
-                    "A NVIDIA não concluiu esta etapa do roteiro em 5 minutos. "
-                    "A conexão básica está disponível; tente novamente ou escolha "
-                    "GLM 5.3 Flash em Configurações para roteiros mais rápidos."
-                ),
-            ) from exc
-        raise HTTPException(status_code=504, detail=f"{label} demorou demais para responder.") from exc
-    except httpx.HTTPError as exc:
-        raise HTTPException(status_code=503, detail=f"{label} indisponível: {exc}") from exc
-    if response.status_code >= 400:
-        raise HTTPException(status_code=502, detail=f"{label} respondeu com erro {response.status_code}.")
-    try:
-        choice = response.json()["choices"][0]
-        message = choice["message"]
-        # NVIDIA reasoning models may send their private chain-of-thought in a
-        # separate field.  The Cockpit keeps only the final content for scripts
-        # and metadata; reasoning is intentionally neither persisted nor shown.
-        content = message.get("content")
-    except (ValueError, KeyError, IndexError, TypeError) as exc:
-        raise HTTPException(status_code=502, detail=f"O {label} devolveu uma resposta inesperada") from exc
-    if not content and choice.get("finish_reason") == "length":
-        # A reasoning model spent the whole budget thinking; retrying with the same model rarely helps.
+                status_code=502,
+                detail=f"O modelo {model} ({label}) gastou todo o limite de resposta raciocinando e não escreveu a resposta. "
+                       "Escolha um modelo mais rápido para a função Texto em Configurações.",
+            )
+        return str(content) if content is not None else ""
+    if rate_limited:
+        names = ", ".join(rate_limited)
         raise HTTPException(
             status_code=502,
-            detail=f"O modelo {model} ({label}) gastou todo o limite de resposta raciocinando e não escreveu a resposta. "
-                   "Escolha um modelo mais rápido para a função Texto em Configurações.",
+            detail=(
+                f"{names} atingiram o limite de requisições (429). "
+                "Aguarde um minuto ou escolha outro provedor de Texto em Configurações."
+            ),
         )
-    return str(content) if content is not None else ""
+    if last_error is not None:
+        raise last_error
+    label = {"moonshot": "Moonshot/Kimi", "nvidia": "NVIDIA", "openrouter": "OpenRouter"}[primary]
+    raise HTTPException(status_code=409, detail=f"Configure a chave {label} em Configurações.")
 
 
 def parse_json_object(content: str) -> dict[str, Any]:

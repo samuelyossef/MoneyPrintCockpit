@@ -99,6 +99,14 @@ async def create_job(project_id: str, input: m.JobCreate, *, generation_item_id:
     max_words = m.job_max_words(input.format, merged)
     if script_text and max_words and not generation_item_id:
         script_text = m.trim_to_words(script_text, max_words)
+    # Auto-generation already runs orthographic_review; direct jobs still need the same
+    # pass so TTS and subtitles never speak a rough draft.
+    if script_text and not generation_item_id:
+        from gateway.visual_specialists import proofread_script
+        proofread = await proofread_script(script_text, str(merged.get("video_language") or "pt-BR"))
+        script_text = proofread["script"]
+        if max_words:
+            script_text = m.trim_to_words(script_text, max_words)
     if ai_source:
         if not script_text:
             raise HTTPException(status_code=409, detail="Escreva ou gere o roteiro antes de criar cenas de IA.")

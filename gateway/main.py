@@ -141,12 +141,19 @@ app.include_router(growth_router)
 
 
 async def health_status() -> dict[str, Any]:
+    # Keep this under the Docker healthcheck timeout (10s). turbo_request uses a 90s
+    # read budget meant for renders; under load that stalls /api/health/ready and
+    # marks the API unhealthy while Turbo is still up.
     database_ok = DATABASE.exists()
     turbo_ok = False
     try:
-        response = await turbo_request("GET", "/ping", retries=0)
-        turbo_ok = response.status_code == 200
-    except HTTPException:
+        async with httpx.AsyncClient(verify=SSL_CONTEXT, timeout=httpx.Timeout(2.0)) as client:
+            response = await asyncio.wait_for(
+                client.get(f"{TURBO_BASE_URL}/ping", headers=turbo_headers()),
+                timeout=3.0,
+            )
+            turbo_ok = response.status_code == 200
+    except (httpx.HTTPError, asyncio.TimeoutError):
         pass
     return {"status": "ok" if database_ok and turbo_ok else "degraded", "database": database_ok, "turbo": turbo_ok, "version": APP_VERSION}
 
@@ -655,6 +662,7 @@ from gateway.services.settings import (  # noqa: F401
     moonshot_config,
     llm_config,
     text_provider_status,
+    text_provider_failover_chain,
     app_status_summary,
     PROVIDER_NAMES,
     llm_task,
