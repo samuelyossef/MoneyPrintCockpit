@@ -3,17 +3,42 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sqlite3
 from contextlib import asynccontextmanager, contextmanager
+from pathlib import Path
 from typing import Any, AsyncIterator, Literal
 
 from gateway import main as m
 
 
+def ensure_database_file() -> None:
+    """Create DB parent dir; one-time copy from legacy ./runtime/cockpit.sqlite3 if needed."""
+    m.DATABASE.parent.mkdir(parents=True, exist_ok=True)
+    if m.DATABASE.exists():
+        return
+    legacy = m.DATA_DIR / "cockpit.sqlite3"
+    if not legacy.exists():
+        return
+    try:
+        with sqlite3.connect(str(legacy), timeout=60.0) as src:
+            src.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    except Exception:
+        pass
+    shutil.copy2(legacy, m.DATABASE)
+    for suffix in ("-wal", "-shm"):
+        side = Path(str(legacy) + suffix)
+        if side.exists():
+            shutil.copy2(side, Path(str(m.DATABASE) + suffix))
+
+
 def connect() -> sqlite3.Connection:
     m.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    ensure_database_file()
     # API and workers share this database. The timeout serializes concurrent writers;
-    # initialization selects the journal mode supported by the runtime volume.
+    # journal mode is set once during initialize_database — re-issuing PRAGMA journal_mode
+    # on every connect took a write lock on Windows bind mounts and made SELECT 1 wait
+    # multiple seconds (health_live spikes of 4–6s under poll load).
     connection = sqlite3.connect(m.DATABASE, timeout=30.0)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA busy_timeout = 30000")
@@ -23,11 +48,12 @@ def connect() -> sqlite3.Connection:
 
 
 @contextmanager
-def database() -> Any:
+def database(*, commit: bool = True) -> Any:
     connection = m.connect()
     try:
         yield connection
-        connection.commit()
+        if commit:
+            connection.commit()
     except Exception:
         connection.rollback()
         raise
@@ -69,6 +95,7 @@ def initialize_database() -> None:
 
 def _initialize_database_locked() -> None:
     m.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    ensure_database_file()
     connection = sqlite3.connect(m.DATABASE, timeout=30.0)
     try:
         connection.execute("PRAGMA busy_timeout = 30000")

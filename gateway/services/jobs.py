@@ -36,6 +36,47 @@ def row_as_job(row: sqlite3.Row, db: sqlite3.Connection | None = None) -> dict[s
     return result
 
 
+def rows_as_jobs(rows: list[sqlite3.Row], db: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Assemble many jobs with a handful of IN queries instead of 5 queries per row."""
+    if not rows:
+        return []
+    ids = [row["id"] for row in rows]
+    placeholders = ",".join("?" * len(ids))
+    artifacts: dict[str, list[dict[str, Any]]] = {job_id: [] for job_id in ids}
+    publications: dict[str, list[dict[str, Any]]] = {job_id: [] for job_id in ids}
+    for item in db.execute(f"SELECT * FROM artifacts WHERE job_id IN ({placeholders})", ids):
+        artifacts[item["job_id"]].append(dict(item))
+    for item in db.execute(f"SELECT * FROM publications WHERE job_id IN ({placeholders})", ids):
+        publications[item["job_id"]].append(dict(item))
+    metadata = {
+        item["job_id"]: json.loads(item["value_json"])
+        for item in db.execute(f"SELECT job_id, value_json FROM job_metadata WHERE job_id IN ({placeholders})", ids)
+    }
+    reviews = {
+        item["job_id"]: json.loads(item["value_json"])
+        for item in db.execute(f"SELECT job_id, value_json FROM job_reviews WHERE job_id IN ({placeholders})", ids)
+    }
+    quality = {
+        item["job_id"]: item["state"]
+        for item in db.execute(f"SELECT job_id, state FROM generation_quality WHERE job_id IN ({placeholders})", ids)
+    }
+    results: list[dict[str, Any]] = []
+    for row in rows:
+        result = {key: row[key] for key in row.keys() if key not in {"request_json", "turbo_payload_json"}}
+        result["request"] = json.loads(row["request_json"])
+        result["turbo"] = json.loads(row["turbo_payload_json"])
+        # Skip Path.is_file() on list polls — bind-mounted FS stats were adding latency
+        # under syncVideos; detail views still use row_as_job with a live stat.
+        result["thumbnail_updated_at"] = None
+        result["artifacts"] = artifacts.get(row["id"], [])
+        result["publications"] = publications.get(row["id"], [])
+        result["metadata"] = metadata.get(row["id"])
+        result["review"] = reviews.get(row["id"])
+        result["quality_state"] = quality.get(row["id"]) if row["generation_item_id"] else None
+        results.append(result)
+    return results
+
+
 def stale_minutes_for(job: sqlite3.Row) -> int:
     return m.SHORT_STALE_MINUTES if job["format"] == "short" else m.LONG_STALE_MINUTES
 

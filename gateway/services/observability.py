@@ -4,10 +4,14 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import threading
 from typing import Any, AsyncIterator, Literal
 from uuid import UUID, uuid4
 
 from gateway import main as m
+
+_obs_write_lock = threading.Lock()
+_trim_counter = 0
 
 
 def notify(event_key: str, kind: str, title: str, detail: str = "", job_id: str | None = None) -> None:
@@ -37,19 +41,33 @@ def record_observability_event(
     spans: list[dict[str, Any]] | None = None, error: str | None = None,
 ) -> None:
     """Persist a bounded, credential-free request event for the local observability screen."""
-    level = "ERROR" if status_code >= 500 else "WARN" if status_code >= 400 else "INFO"
-    service = m.observability_service(path)
-    message = error or f"{method.upper()} {path} respondeu {status_code} em {duration_ms:.1f} ms"
-    context = {"method": method.upper(), "path": path, "status_code": status_code}
-    with m.database() as db:
-        db.execute(
-            "INSERT INTO observability_events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (str(uuid4()), m.now(), level, service, message, trace_id, method.upper(), path,
-             status_code, duration_ms, json.dumps(context), json.dumps(spans or [])),
-        )
-        db.execute(
-            "DELETE FROM observability_events WHERE id IN (SELECT id FROM observability_events ORDER BY timestamp DESC LIMIT -1 OFFSET 2000)"
-        )
+    global _trim_counter
+    # Drop rather than pile concurrent writers on the same SQLite file (Windows bind mounts
+    # make DELETE-journal / heavy trim multi-second and starve health/logs readers).
+    if not _obs_write_lock.acquire(blocking=False):
+        return
+    try:
+        level = "ERROR" if status_code >= 500 else "WARN" if status_code >= 400 else "INFO"
+        service = m.observability_service(path)
+        message = error or f"{method.upper()} {path} respondeu {status_code} em {duration_ms:.1f} ms"
+        context = {"method": method.upper(), "path": path, "status_code": status_code}
+        with m.database() as db:
+            db.execute(
+                "INSERT INTO observability_events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (str(uuid4()), m.now(), level, service, message, trace_id, method.upper(), path,
+                 status_code, duration_ms, json.dumps(context), json.dumps(spans or [])),
+            )
+            _trim_counter += 1
+            if _trim_counter >= 100:
+                _trim_counter = 0
+                excess = db.execute("SELECT COUNT(*) AS c FROM observability_events").fetchone()["c"] - 2000
+                if excess > 0:
+                    db.execute(
+                        "DELETE FROM observability_events WHERE id IN (SELECT id FROM observability_events ORDER BY timestamp ASC LIMIT ?)",
+                        (excess,),
+                    )
+    finally:
+        _obs_write_lock.release()
 
 
 def row_as_observability_event(row: sqlite3.Row) -> dict[str, Any]:

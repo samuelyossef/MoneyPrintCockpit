@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import tempfile
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, AsyncIterator, Literal
@@ -138,22 +139,75 @@ async def create_job(project_id: str, input: m.JobCreate, *, generation_item_id:
         return m.row_as_job(db.execute("SELECT * FROM video_jobs WHERE id=?", (job_id,)).fetchone(), db)
 
 
+_LIST_JOBS_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_LIST_JOBS_INFLIGHT: dict[str, asyncio.Future] = {}
+# Must outlive the UI poll interval (Criar 15s / syncTimer 15s); 5s TTL meant every
+# poll was a cache miss and re-hammered the Windows bind-mounted SQLite.
+_LIST_JOBS_TTL_SECONDS = 30.0
+
+
 @router.get("/api/projects/{project_id}/jobs")
 async def list_jobs(project_id: str) -> list[dict[str, Any]]:
-    m.get_project_or_404(project_id)
-    with m.database() as db:
-        identifiers = [row["id"] for row in db.execute("SELECT id FROM video_jobs WHERE project_id=? AND deleted_at IS NULL ORDER BY created_at DESC", (project_id,))]
-    results = []
-    for job_id in identifiers:
-        await m.reconcile_publications(job_id)
-        try:
-            results.append(await m.reconcile_job(job_id))
-        except HTTPException:
-            with m.database() as db:
-                row = db.execute("SELECT * FROM video_jobs WHERE id=?", (job_id,)).fetchone()
-                if row:
-                    results.append(m.row_as_job(row, db))
-    return results
+    # Serve memory cache before any SQLite touch — get_project_or_404 under stampede
+    # made even "cache hit" paths wait multi-seconds on the bind-mounted DB.
+    cached = _LIST_JOBS_CACHE.get(project_id)
+    if cached and (time.monotonic() - cached[0]) < _LIST_JOBS_TTL_SECONDS:
+        return cached[1]
+    inflight = _LIST_JOBS_INFLIGHT.get(project_id)
+    if inflight is not None and not inflight.done():
+        return await asyncio.shield(inflight)
+
+    loop = asyncio.get_running_loop()
+    future: asyncio.Future = loop.create_future()
+    _LIST_JOBS_INFLIGHT[project_id] = future
+
+    async def _compute() -> list[dict[str, Any]]:
+        m.get_project_or_404(project_id)
+        # Terminal / not-yet-submitted jobs are served from SQLite only. Polling every
+        # project on a timer used to await reconcile_job (and publications) per row,
+        # serializing the event loop so /api/logs and /api/notifications timed out.
+        _terminal = {"deleted", "interrupted", "approved", "completed", "failed"}
+
+        def _load_terminal() -> tuple[list[Any], dict[str, dict[str, Any]], list[str]]:
+            with m.database(commit=False) as db:
+                rows = list(db.execute(
+                    "SELECT * FROM video_jobs WHERE project_id=? AND deleted_at IS NULL ORDER BY created_at DESC",
+                    (project_id,),
+                ))
+                terminal_rows = [row for row in rows if row["state"] in _terminal or not row["turbo_task_id"]]
+                active_ids = [row["id"] for row in rows if row["state"] not in _terminal and row["turbo_task_id"]]
+                packed = m.rows_as_jobs(terminal_rows, db)
+                return rows, {job["id"]: job for job in packed}, active_ids
+
+        rows, results_by_id, active_ids = await asyncio.to_thread(_load_terminal)
+        for job_id in active_ids:
+            await m.reconcile_publications(job_id)
+            try:
+                results_by_id[job_id] = await m.reconcile_job(job_id)
+            except HTTPException:
+                with m.database() as db:
+                    row = db.execute("SELECT * FROM video_jobs WHERE id=?", (job_id,)).fetchone()
+                    if row:
+                        results_by_id[job_id] = m.row_as_job(row, db)
+        results = [results_by_id[row["id"]] for row in rows if row["id"] in results_by_id]
+        if not active_ids:
+            _LIST_JOBS_CACHE[project_id] = (time.monotonic(), results)
+        else:
+            _LIST_JOBS_CACHE.pop(project_id, None)
+        return results
+
+    try:
+        results = await _compute()
+        if not future.done():
+            future.set_result(results)
+        return results
+    except Exception as exc:
+        if not future.done():
+            future.set_exception(exc)
+        raise
+    finally:
+        if _LIST_JOBS_INFLIGHT.get(project_id) is future:
+            _LIST_JOBS_INFLIGHT.pop(project_id, None)
 
 
 @router.get("/api/jobs/{job_id}")

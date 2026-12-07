@@ -379,6 +379,17 @@
       S.sistemaTab = sistemaTabBtn.dataset.sistemaTab; save();
       document.querySelectorAll("#sistemaTabs [data-sistema-tab]").forEach(el => el.classList.toggle("is-active", el === sistemaTabBtn));
       document.querySelectorAll("[data-sistema-pane]").forEach(pane => { pane.hidden = pane.dataset.sistemaPane !== sistemaTabBtn.dataset.sistemaTab; });
+      // Tab switches used to only toggle [hidden]; Logs/Notificações never re-fetched,
+      // so a failed first load stayed stuck and debug runs looked like "tabs unused".
+      if (S.sistemaTab === "logs" && window.MoneyPrinterRuntime?.refreshLogs) {
+        window.MoneyPrinterRuntime.refreshLogs();
+      }
+      if (S.sistemaTab === "notificacoes" && window.MoneyPrinterRuntime?.syncNotifications) {
+        window.MoneyPrinterRuntime.syncNotifications().then(() => renderView()).catch(() => {});
+      }
+      if (S.sistemaTab === "jobs" && window.MoneyPrinterRuntime?.syncVideos) {
+        window.MoneyPrinterRuntime.syncVideos();
+      }
       return;
     }
     const copy = t.closest("[data-copy]");
@@ -729,8 +740,10 @@
       if (criarPoll) clearInterval(criarPoll);
       criarPoll = setInterval(() => {
         if (!document.body.contains(criarInspector)) { clearInterval(criarPoll); criarPoll = null; return; }
+        const active = (D.PENDING_JOBS || []).some(j => j.state === "queued" || j.state === "running" || j.isBatchItem);
+        if (!active) { paintCriarInspector(); return; }
         window.MoneyPrinterRuntime.syncVideos().then(() => { paintCriarInspector(); renderSidebar(); });
-      }, 6000);
+      }, 15000);
     } else if (criarPoll) { clearInterval(criarPoll); criarPoll = null; }
     const bibSearch = body.querySelector("#bibSearch");
     if (bibSearch) bibSearch.addEventListener("input", () => {
