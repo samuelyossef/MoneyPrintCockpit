@@ -230,6 +230,37 @@ class GatewayContractTests(unittest.TestCase):
         self.assertIn("openrouter.ai", mock_client.request.call_args_list[0].args[1])
         self.assertIn("moonshot.ai", mock_client.request.call_args_list[1].args[1])
 
+    def test_llm_chat_falls_back_after_openrouter_401(self):
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        self._write_config(
+            'cockpit_llm_provider = "openrouter"\n'
+            'openrouter_api_key = "sk-or-bad"\nopenrouter_text_model = "acme/free:free"\n'
+            'moonshot_api_key = "sk-ms-secret"\nmoonshot_base_url = "https://api.moonshot.ai/v1"\n'
+            'moonshot_model_name = "kimi-k3.1-pro"\n'
+        )
+        unauthorized = type("R", (), {"status_code": 401, "json": lambda self: {}})()
+        ok = type("R", (), {
+            "status_code": 200,
+            "json": lambda self: {"choices": [{"message": {"content": "ok moonshot"}, "finish_reason": "stop"}]},
+        })()
+        mock_client = MagicMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+        mock_client.request = AsyncMock(side_effect=[unauthorized, ok])
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            content = asyncio.run(self.main.llm_chat("oi", json_mode=False, max_tokens=16))
+        self.assertEqual(content, "ok moonshot")
+
+    def test_nvapi_key_is_ignored_for_openrouter(self):
+        self._write_config(
+            'cockpit_llm_provider = "openrouter"\n'
+            'openrouter_api_key = "nvapi-not-openrouter"\n'
+            'nvidia_api_key = "nvapi-real"\n'
+        )
+        self.assertEqual(self.main.text_provider_status(), ("openrouter", "nvidia"))
+        self.assertEqual(self.main.llm_config()[0], "nvidia")
+
     def test_chat_makes_a_video_without_channels_in_the_library(self):
         reply = self._chat_no_channels({"action": "create_video", "args": {"format": "short", "subject": "Café", "source": "stock", "seconds": 60}})
         self.assertEqual(reply["action"], "create_video")

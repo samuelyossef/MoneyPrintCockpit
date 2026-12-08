@@ -348,15 +348,20 @@ def config_value(key: str) -> str:
 
 def moonshot_config() -> tuple[str, str, str]:
     # Blank base_url means the China endpoint, same default Turbo applies.
+    # Global (api.moonshot.ai) dropped moonshot-v1-*; kimi-k3.1-pro is on both catalogs we see.
     base_url = (m.config_value("moonshot_base_url") or m.MOONSHOT_ENDPOINTS["china"]).rstrip("/")
-    return m.config_value("moonshot_api_key"), base_url, m.config_value("moonshot_model_name") or "moonshot-v1-8k"
+    return m.config_value("moonshot_api_key"), base_url, m.config_value("moonshot_model_name") or "kimi-k3.1-pro"
 
 
 def _text_provider_config(provider: str) -> tuple[str, str, str, str]:
     if provider == "nvidia":
         return "nvidia", m.NVIDIA_BASE_URL, m.config_value("nvidia_api_key"), m.config_value("nvidia_text_model") or m.NVIDIA_DEFAULT_TEXT_MODEL
     if provider == "openrouter":
-        return "openrouter", m.OPENROUTER_BASE_URL, m.config_value("openrouter_api_key"), m.config_value("openrouter_text_model") or m.OPENROUTER_DEFAULT_TEXT_MODEL
+        key = m.config_value("openrouter_api_key")
+        # NVIDIA NIM keys (nvapi-…) look like secrets but OpenRouter always 401s them.
+        if key.startswith("nvapi-"):
+            key = ""
+        return "openrouter", m.OPENROUTER_BASE_URL, key, m.config_value("openrouter_text_model") or m.OPENROUTER_DEFAULT_TEXT_MODEL
     key, base_url, model = m.moonshot_config()
     return "moonshot", base_url, key, model
 
@@ -505,13 +510,16 @@ async def llm_chat(
             raise HTTPException(status_code=504, detail=f"{label} demorou demais para responder.") from exc
         except httpx.HTTPError as exc:
             raise HTTPException(status_code=503, detail=f"{label} indisponível: {exc}") from exc
-        if response.status_code == 429:
-            rate_limited.append(label)
-            last_error = HTTPException(status_code=502, detail=f"{label} respondeu com erro 429.")
-            # Free OpenRouter models hit shared rate limits; try Moonshot/NVIDIA next when keyed.
-            continue
         if response.status_code >= 400:
-            raise HTTPException(status_code=502, detail=f"{label} respondeu com erro {response.status_code}.")
+            # Auth / missing model / rate limit / upstream blip — try the next keyed provider.
+            if response.status_code == 429:
+                rate_limited.append(label)
+            last_error = HTTPException(status_code=502, detail=f"{label} respondeu com erro {response.status_code}.")
+            if index + 1 < len(chain):
+                continue
+            if rate_limited:
+                break
+            raise last_error
         try:
             choice = response.json()["choices"][0]
             message = choice["message"]
@@ -522,12 +530,15 @@ async def llm_chat(
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise HTTPException(status_code=502, detail=f"O {label} devolveu uma resposta inesperada") from exc
         if not content and choice.get("finish_reason") == "length":
-            # A reasoning model spent the whole budget thinking; retrying with the same model rarely helps.
-            raise HTTPException(
+            # Same model rarely helps; another provider in the chain might.
+            last_error = HTTPException(
                 status_code=502,
                 detail=f"O modelo {model} ({label}) gastou todo o limite de resposta raciocinando e não escreveu a resposta. "
                        "Escolha um modelo mais rápido para a função Texto em Configurações.",
             )
+            if index + 1 < len(chain):
+                continue
+            raise last_error
         return str(content) if content is not None else ""
     if rate_limited:
         names = ", ".join(rate_limited)
